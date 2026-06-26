@@ -1,0 +1,524 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>5.2 Batching: many setStates, one render — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html" class="active"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 5 · A Full Update, End to End · 5.2</div>
+<div class="part-banner">Module 5 · A Full Update, End to End</div>
+<section class="module" id="l-5-2">
+  <h2 class="ch-title"><span class="ch-num">5.2</span> Batching: many setStates, one render</h2>
+
+  <p>You call <code>setState</code> three times in a row inside one click handler. Does React render three times — once per call — or just once? This lesson answers that, and shows the small, surprising trick that makes the answer "once."</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>You can explain why several <code>setState</code> calls in one event produce a single render, not one per call.</li>
+      <li>You can name the two mechanisms inside <code>ensureRootIsScheduled</code> that collapse many updates into one: <strong>microtask deferral</strong> and <strong>priority dedup</strong>.</li>
+      <li>You can predict how many renders React 18 produces when an <code>await</code> splits a handler in two.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> in <em>5.1 From setState to a scheduled render</em> you saw that one <code>setState</code> does not render right away — it enqueues an update, marks lanes up to the root, and asks <code>ensureRootIsScheduled</code> to arrange a render. This lesson zooms in on what happens when that same path runs <em>several times</em> in a row.</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Think of a waiter taking orders at a table. Each person speaks up one at a time — but the waiter does not sprint to the kitchen after every single order. They write each order down, wait until the whole table has finished ordering, and then walk to the kitchen <em>once</em>. Batching is the same: each <code>setState</code> is one person's order (just write it down), and the trip to the kitchen — the actual render — is deferred until the current burst of code finishes. Many orders, one trip.</p>
+  </aside>
+
+  <h3>The thing batching is solving</h3>
+
+  <p>Re-rendering is the expensive part. If React rebuilt the screen after every individual <code>setState</code>, a handler with three updates would do three full render-and-commit cycles, and the user might even glimpse half-updated screens in between.</p>
+
+  <p>So React wants the opposite: <strong>no matter how many <code>setState</code> calls land in one synchronous block, collapse them into one render.</strong> That collapsing is called <em>batching</em>.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">function handleClick() {
+  // ========== ALL UPDATES BATCHED AUTOMATICALLY ==========
+  setCount(c =&gt; c + 1);    // Update 1
+  setFlag(f =&gt; !f);        // Update 2
+  setData(d =&gt; [...d]);    // Update 3
+
+  // React 18: Only ONE render!
+  // All updates processed together with SyncLane priority
+
+  console.log(count);  // Still old value! (batched)
+}
+
+// React 17: Only batched inside React event handlers
+// React 18: Batched everywhere (timeouts, promises, native events)</code></pre>
+
+  <p>Notice the <code>console.log(count)</code> at the bottom: it still prints the <em>old</em> value. That is the giveaway that no render has happened yet — the three updates are sitting in a queue, waiting. The new <code>count</code> only exists after React replays that queue during the (single) render to come.</p>
+
+  <h3>The one idea: defer the render to a microtask</h3>
+
+  <p>Here is the surprise. Batching is <strong>not</strong> a flag that says "I'm inside an event, hold off rendering." In React 18 it is something simpler: the very first <code>setState</code> in a tick does not render — it <em>schedules a microtask</em> to do the render later, once the current call stack empties.</p>
+
+  <p>A quick reminder of the two queues the browser keeps. A <strong>microtask</strong> runs right after the current JavaScript finishes, before the browser can paint. Your synchronous handler runs to completion <em>first</em>; only then does the queued microtask fire. That gap is exactly where batching lives.</p>
+
+  <pre class="diagram">handler runs:  setState  setState  setState   ← all enqueue, none render
+               │
+       stack empties
+               │
+       ▶ microtask fires → ONE render → ONE commit</pre>
+
+  <p>Because the render is deferred until <em>after</em> the handler returns, every <code>setState</code> in that handler has already dropped its update into the queue by the time the render runs. One render sees all three updates.</p>
+
+  <h3>But what stops three microtasks?</h3>
+
+  <p>If each <code>setState</code> scheduled its own microtask, you would still get three renders — just slightly later. So there must be a second piece: a guard that schedules the microtask <strong>only once</strong>, and lets every later call reuse it.</p>
+
+  <p>That guard lives in <code>ensureRootIsScheduled</code> (the function 5.1 ended on). When a render is requested, React computes the priority of the work — for a click that is <code>SyncLane</code> — and compares it to the priority of the task already scheduled on the root. If they match, a task is <em>already</em> on the way, so React returns early and schedules nothing new.</p>
+
+  <pre class="diagram">setState #1 → callbackPriority is empty → schedule the microtask, remember "SyncLane"
+setState #2 → callbackPriority === SyncLane?  YES → return early (reuse it)
+setState #3 → callbackPriority === SyncLane?  YES → return early (reuse it)</pre>
+
+  <p>So the first call sets things up; the rest find the work already scheduled and bow out. One microtask, one render — for any number of same-priority updates in the tick.</p>
+
+  <h3>The two mechanisms, named</h3>
+
+  <p>Put together, batching in React 18 is exactly two cooperating pieces:</p>
+
+  <ul>
+    <li><strong>Microtask deferral</strong> — the render is pushed to a microtask, so it runs <em>after</em> the synchronous burst of <code>setState</code> calls, by which point every update is already enqueued.</li>
+    <li><strong>Priority dedup</strong> — <code>if (root.callbackPriority === newCallbackPriority) return;</code> means only the first call actually schedules; the rest reuse that one scheduled microtask.</li>
+  </ul>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// ── MECHANISM #1: Microtask DEDUPLICATION (in ensureRootIsScheduled) ──
+// Each setState reaches here. If a task at the same priority is already
+// pending, reuse it instead of scheduling render again → this is batching.
+if (root.callbackPriority === newCallbackPriority) {
+  return;  // ← reuse existing scheduled microtask
+}
+scheduleSyncCallback(performSyncWorkOnRoot.bind(null, root));
+scheduleMicrotask(flushSyncCallbacks);  // ← DEFER the flush, don't render now
+root.callbackPriority = newCallbackPriority;
+
+// ── MECHANISM #2: Guard inside the MICROTASK ──
+scheduleMicrotask(function () {
+  // Only flush if we're not already mid-render/commit (re-entrancy guard).
+  if ((executionContext &amp; (RenderContext | CommitContext)) === NoContext) {
+    flushSyncCallbacks();  // ← Renders ALL updates batched in this tick
+  }
+});</code></pre>
+
+  <h3>See it in <code>ensureRootIsScheduled</code></h3>
+
+  <p>Here is the deduplication guard and the microtask deferral in their real home. The <code>SyncLane</code> branch is the path a click takes; the <code>else</code> branch (a Scheduler macrotask) is for concurrent work like transitions — covered in Module 4.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">  // ── ensureRootIsScheduled ───────────────────────────────────────────
+  function ensureRootIsScheduled(root, currentTime) {
+    const nextLanes = getNextLanes(root, ...);       // Returns: SyncLane (0b1)
+    const newCallbackPriority = getHighestPriorityLane(nextLanes);
+
+    // Reuse the already-scheduled task if priority is unchanged → batching!
+    if (root.callbackPriority === newCallbackPriority) {
+      return;  // ← A microtask is already scheduled; don't schedule another.
+    }
+
+    if (newCallbackPriority === SyncLane) {
+      scheduleSyncCallback(performSyncWorkOnRoot.bind(null, root));
+
+      // Defer the flush to a MICROTASK (this is what enables batching):
+      scheduleMicrotask(() =&gt; {
+        if ((executionContext &amp; (RenderContext | CommitContext)) === NoContext) {
+          flushSyncCallbacks();  // ← Renders all batched updates together
+        }
+      });
+    } else {
+      const schedulerPriorityLevel = lanesToSchedulerPriority(nextLanes);
+      scheduleCallback(schedulerPriorityLevel, performConcurrentWorkOnRoot.bind(null, root));
+    }
+    root.callbackPriority = newCallbackPriority;
+  }</code></pre>
+
+  <p>Trace it for a click handler with three <code>setState</code> calls. Each one runs the full path — <code>dispatchSetState → enqueueConcurrentHookUpdate → scheduleUpdateOnFiber → ensureRootIsScheduled</code> — but only the first survives past the dedup guard.</p>
+
+  <pre class="diagram">Every setState runs dispatchSetState → enqueueConcurrentHookUpdate
+  → scheduleUpdateOnFiber → ensureRootIsScheduled.
+
+setState #1:
+  enqueueConcurrentHookUpdate(update1)          ← update object registered
+  ensureRootIsScheduled:
+    newCallbackPriority = SyncLane
+    root.callbackPriority = NoLane (0)  →  NOT equal  →  proceed
+    scheduleSyncCallback(performSyncWorkOnRoot)  ← pushes onto syncQueue
+    scheduleMicrotask(flushSyncCallbacks)        ← defers the flush
+    root.callbackPriority = SyncLane
+
+setState #2:
+  enqueueConcurrentHookUpdate(update2)          ← update registered
+  ensureRootIsScheduled:
+    newCallbackPriority = SyncLane
+    root.callbackPriority = SyncLane  →  EQUAL  →  return;   ← skips scheduleSyncCallback + microtask
+
+setState #3:
+  enqueueConcurrentHookUpdate(update3)          ← update registered
+  ensureRootIsScheduled:  EQUAL → return;        ← skips again
+
+── handler returns, call stack empties ──
+
+microtask runs → flushSyncCallbacks → performSyncWorkOnRoot
+  → ONE render, processes update1 + update2 + update3 → ONE commit</pre>
+
+  <p>Read the bottom two lines slowly: all three update objects are still in the queue. When the single render runs, <code>performSyncWorkOnRoot</code> replays update1, update2, and update3 in order — and commits the result once.</p>
+
+  <details>
+    <summary>Show the full timeline (with timestamps)</summary>
+    <pre class="diagram">T=0ms:    dispatchEvent() called
+          ├─ executionContext = NoContext (0)  // no EventContext in React 18
+          └─ Call handleClick()
+
+T=0.1ms:  setCount() called
+          ├─ dispatchSetState() → scheduleUpdateOnFiber() → ensureRootIsScheduled()
+          ├─ callbackPriority empty → scheduleSyncCallback()
+          ├─ scheduleMicrotask(flushSyncCallbacks)  // ← defer flush
+          ├─ root.callbackPriority = SyncLane
+          └─ Return without rendering
+
+T=0.2ms:  setFlag() called
+          ├─ dispatchSetState() → ensureRootIsScheduled()
+          ├─ CHECK: root.callbackPriority === SyncLane?
+          ├─ → YES! → return early (reuse existing microtask)
+          └─ Return without rendering
+
+T=0.3ms:  setData() called
+          ├─ dispatchSetState() → ensureRootIsScheduled()
+          ├─ CHECK: root.callbackPriority === SyncLane?
+          ├─ → YES! → return early (reuse existing microtask)
+          └─ Return without rendering
+
+T=0.4ms:  handleClick() returns; dispatchEvent() returns
+          └─ Synchronous call stack empties
+
+T=0.5ms:  [MICROTASK QUEUE] flushSyncCallbacks runs
+          ├─ CHECK: (executionContext &amp; (RenderContext|CommitContext)) === NoContext?
+          ├─ → YES!
+          └─ flushSyncCallbacks()  // ← NOW render all 3 updates!
+
+T=1ms:    Render phase (all 3 updates processed together)
+T=3ms:    Commit phase (DOM updated once)</pre>
+  </details>
+
+  <h3>What "automatic" means: <code>await</code> splits the batch</h3>
+
+  <p>React 17 only batched updates that ran <em>inside</em> a React event handler. Updates in a <code>setTimeout</code>, a promise <code>.then</code>, or after an <code>await</code> each rendered on their own. React 18's "automatic batching" drops that restriction: batching now depends only on the <strong>tick</strong> the code runs in, not on <em>where</em> it runs.</p>
+
+  <p>The cleanest way to see this is an <code>await</code>. It splits one handler into two separate ticks of the event loop:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">const onClick = async () =&gt; {
+  setCounter(0);                       // ┐ Batch 1  (before await)
+  setCounter(1);                       // ┘
+  const data = await fetchSomeData();  // ← the handler SUSPENDS here
+  setCounter(2);                       // ┐ Batch 2  (after await)
+  setCounter(3);                       // ┘
+};</code></pre>
+
+  <p><strong>The answer in React 18 is two renders</strong> — one for Batch 1, one for Batch 2. There is no special "async batching" code; both batches use the exact same microtask-deferral path. The two simply can't merge, because <code>await</code> puts them in different ticks: Batch 1's microtask has already fired and rendered before the network even resolves.</p>
+
+  <pre class="diagram">── Tick A: the click ─────────────────────────────────────────────
+  onClick() runs:
+    setCounter(0); setCounter(1)
+        → each: scheduleUpdateOnFiber → ensureRootIsScheduled
+        → scheduleMicrotask(flushSyncCallbacks)   (scheduled once; 2nd call deduped)
+    await fetchSomeData()
+        → fetchSomeData() returns pending Promise P
+        → async fn SUSPENDS, returns control to its caller
+  call stack unwinds
+  ▶ microtask: flushSyncCallbacks → performSyncWorkOnRoot → ⟦Batch 1: render + commit⟧
+
+── ...network I/O... eventually P resolves ───────────────────────
+── Tick B: the engine resumes the async fn (a fresh microtask) ───
+    setCounter(2); setCounter(3)
+        → each: scheduleUpdateOnFiber → ensureRootIsScheduled
+        → scheduleMicrotask(flushSyncCallbacks)   (scheduled once; 2nd deduped)
+  ▶ microtask: flushSyncCallbacks → performSyncWorkOnRoot → ⟦Batch 2: render + commit⟧</pre>
+
+  <p>The difference from React 17 is exactly the post-<code>await</code> half:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// 1. Inside React event handlers — batched in both versions (1 render)
+function handleClick() {
+  setCount(c =&gt; c + 1);
+  setFlag(f =&gt; !f);
+  // React 17 AND 18: only 1 re-render.
+}
+
+// 2. Outside React event handlers — React 17 NOT batched; React 18 batched
+fetchSomething().then(() =&gt; {
+  setCount(c =&gt; c + 1); // React 17: triggers Re-render #1
+  setFlag(f =&gt; !f);     // React 17: triggers Re-render #2
+                         // React 18: both batched into 1 render
+});</code></pre>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>It is tempting to credit <code>batchedUpdates</code> for React 18 batching. It is <strong>not</strong> the cause. The event path does run through <code>batchedUpdates$1</code>, which sets <code>BatchedContext</code> for the duration of the synchronous dispatch — but its only flush is <code>flushSyncCallbacksOnlyInLegacyMode()</code>, a no-op for <code>createRoot</code> (concurrent) apps. For a concurrent root, batching is driven by the <strong>microtask</strong> inside <code>ensureRootIsScheduled</code>, not by that wrapper. That is precisely why post-<code>await</code> updates still batch in React 18: they run after the wrapper has exited, where only the microtask is left — whereas in React 17 nothing was left, so each post-<code>await</code> <code>setState</code> re-rendered immediately.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>The first <code>setState</code> in a tick defers the render to a microtask; later same-priority calls hit <code>if (root.callbackPriority === newCallbackPriority) return;</code> and reuse it — so many updates, one render.</li>
+      <li>The render runs after the synchronous stack empties, so it sees every update enqueued in that tick at once.</li>
+      <li>Batching follows the <em>tick</em>, not the location: an <code>await</code> splits a handler into two ticks, giving two batches — React 18's "automatic batching."</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>In a click handler you call <code>setA(1)</code>, then <code>setB(2)</code>, then <code>setC(3)</code>. How many times does <code>ensureRootIsScheduled</code> actually schedule a microtask, and how many renders result?</li>
+      <li>Spot the wrong reasoning: "Each <code>setState</code> renders immediately, but React 18 throws away the first two renders and keeps only the last." Why is that not how batching works?</li>
+      <li>Read the signature <code>const onClick = async () =&gt; { setA(1); setB(2); await fetch(...); setC(3); }</code>. How many renders does React 18 produce, and what makes Batch 2 unable to join Batch 1?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p><strong>1.</strong> The microtask is scheduled <strong>once</strong>. <code>setA</code> finds <code>callbackPriority</code> empty, so it calls <code>scheduleMicrotask(flushSyncCallbacks)</code> and sets <code>root.callbackPriority = SyncLane</code>. <code>setB</code> and <code>setC</code> both find <code>root.callbackPriority === SyncLane</code> and <code>return</code> early. When the microtask fires, <code>performSyncWorkOnRoot</code> replays all three updates → <strong>one render, one commit</strong>.</p>
+      <p><strong>2.</strong> No render happens during the handler at all — there is nothing to "throw away." Each <code>setState</code> only <em>enqueues</em> an update object and (for the first one) schedules a microtask. The single render runs later, after the stack empties, and replays the whole queue in order. Batching is "render once, later," not "render three times, discard two."</p>
+      <p><strong>3.</strong> <strong>Two renders.</strong> <code>setA(1)</code> and <code>setB(2)</code> share one microtask in Tick A; that microtask fires and commits Batch 1 as soon as the stack unwinds. The <code>await</code> suspends the function and hands control back; the network resolves much later, and the JS engine resumes the body as a <em>fresh</em> microtask (Tick B), where <code>setC(3)</code> schedules and renders on its own. Batch 1 has already flushed before <code>setC</code> ever runs, so the two cannot merge.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="5-1.html"><span class="dir">← Previous</span><span class="ttl">5.1 From setState to a scheduled render</span></a><a class="next" href="5-3.html"><span class="dir">Next →</span><span class="ttl">5.3 Effects: when useEffect actually fires</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

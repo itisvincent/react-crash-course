@@ -1,0 +1,700 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>8.2 Streaming SSR and selective hydration — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html" class="active"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 8 · Server-Side React · 8.2</div>
+<div class="part-banner">Module 8 · Server-Side React</div>
+<section class="module" id="l-8-2">
+  <h2 class="ch-title"><span class="ch-num">8.2</span> Streaming SSR and selective hydration</h2>
+
+  <p>Plain server-side rendering has two waiting points: the server must finish the <em>whole</em> page before it can send any HTML, and the browser must hydrate the <em>whole</em> page before any button works. This lesson is about how React 18 removes both bottlenecks — it streams HTML piece by piece as data is ready, and hydrates piece by piece, prioritized by whatever the user touches first.</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>Explain why <code>&lt;Suspense&gt;</code> is the <em>unit</em> of selective hydration, and trace how a click on a not-yet-hydrated boundary jumps the queue.</li>
+      <li>Follow how Fizz, React's streaming server renderer, emits a placeholder for a pending boundary and later swaps in the real content with an inline script.</li>
+      <li>Predict whether a given tree produces matching <code>useId</code> values on the server and the client.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> 8.1, where you saw the server turn components into an HTML string and the client re-attach to that HTML with a cursor that walks fibers and existing DOM in lockstep.</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Picture a buffet. In old SSR the kitchen cooks the entire spread, then opens the doors all at once. <strong>Streaming</strong> puts each dish out the moment it is cooked, so guests start eating immediately while slower dishes are still on the stove. <strong>Selective hydration</strong> is the waiter who wires up the self-serve stations one at a time — and if you walk up to a station that is not wired yet, the waiter rushes over to finish <em>that</em> one first, then hands you what you reached for. Nothing you do is lost; you just get served out of order, fastest-where-you-are-looking first.</p>
+  </aside>
+
+  <h3>Two bottlenecks, two fixes</h3>
+  <p>Lesson 8.1 treated SSR as a single block: render everything, send everything, hydrate everything. React 18 cuts that block along <code>&lt;Suspense&gt;</code> boundaries.</p>
+  <p>Each <code>&lt;Suspense&gt;</code> becomes <em>two</em> independent things at once: an independent <strong>streaming unit</strong> on the server (it can be sent later, after the rest), and an independent <strong>hydration unit</strong> on the client (it can be wired up later, or sooner, than its neighbors). The same boundary you already use for loading states is the lever for both.</p>
+
+  <h3>Selective hydration: <code>&lt;Suspense&gt;</code> is the unit</h3>
+  <p>Without any boundaries, the whole app is one hydration block — React must hydrate top-to-bottom before <em>anything</em> is interactive. Wrap pieces in <code>&lt;Suspense&gt;</code> and each piece becomes its own hydration unit that React can hydrate on its own schedule.</p>
+
+  <pre class="diagram">WITHOUT &lt;Suspense&gt;:
+  &lt;App&gt;
+    &lt;Nav /&gt;
+    &lt;Content /&gt;     ← user clicks here
+    &lt;Sidebar /&gt;
+  &lt;/App&gt;
+  Entire app = ONE hydration unit.  Click must wait for everything.
+
+WITH &lt;Suspense&gt;:
+  ┌─────────────┐  ┌─────────────┐  ┌─────────────┐
+  │ &lt;Suspense&gt;  │  │ &lt;Suspense&gt;  │  │ &lt;Suspense&gt;  │
+  │   &lt;Nav /&gt;   │  │ &lt;Content /&gt; │  │ &lt;Sidebar /&gt; │
+  │ (dehydrated)│  │ (dehydrated)│  │ (dehydrated)│
+  └─────────────┘  └─────────────┘  └─────────────┘
+                          │
+                   user clicks here
+                          ▼
+                  Hydrate Content FIRST (SelectiveHydrationLane)
+                  Others continue in background (OffscreenLane)</pre>
+
+  <p>This is not automatic on an ordinary component. <code>&lt;Suspense&gt;</code> is required, for two reasons that come straight from the source:</p>
+  <ol>
+    <li><strong>Dehydrated state only exists on Suspense fibers.</strong> The function that sets up a per-boundary hydration lane runs only for <code>SuspenseComponent</code> fibers. Without a Suspense fiber there is nowhere to store that lane.</li>
+    <li><strong>Event detection checks the tag.</strong> When an event arrives, React asks "is the nearest mounted fiber a <code>SuspenseComponent</code>?" A non-Suspense-wrapped component is simply not recognized as a selectively-hydratable boundary.</li>
+  </ol>
+
+  <h3>Each boundary gets its own priority (a lane)</h3>
+  <p>"Hydrate later" and "hydrate now" are expressed as <strong>lanes</strong> — the priority bits you met back in Module 3. When a Suspense boundary is set up for hydration, React picks a lane for it based on what the user is currently seeing.</p>
+  <p>If the real content is already visible, the boundary gets the very low-priority <code>OffscreenLane</code> — hydrate it whenever there's spare time. If only the fallback is visible, it gets <code>DefaultHydrationLane</code>. A user interaction can later <em>boost</em> a boundary far above either of these.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// mountDehydratedSuspenseComponent assigns a lane per boundary:
+function mountDehydratedSuspenseComponent(workInProgress, suspenseInstance, renderLanes) {
+  if ((workInProgress.mode &amp; ConcurrentMode) === NoMode) {
+    workInProgress.lanes = laneToLanes(SyncLane);          // legacy mode
+  } else if (isSuspenseInstanceFallback(suspenseInstance)) {
+    workInProgress.lanes = laneToLanes(DefaultHydrationLane); // fallback visible
+  } else {
+    workInProgress.lanes = laneToLanes(OffscreenLane);     // content visible, low-pri
+  }
+  return null;
+}</code></pre>
+
+  <h3>Clicking a boundary that isn't ready yet</h3>
+  <p>Here is the payoff. Say boundaries <code>A</code>, <code>B</code>, <code>C</code> are all still dehydrated and React is slowly hydrating them in the background. The user clicks inside <code>B</code>. React does <strong>not</strong> drop the click. It jumps the queue: hydrate <code>B</code> first, at high priority, then replay the click on the now-interactive <code>B</code>.</p>
+
+  <pre class="diagram">User clicks dehydrated Component B
+  │
+  ├─ findInstanceBlockingEvent()  → SuspenseComponent detected
+  ├─ Event saved in queuedDiscreteEvents
+  ├─ attemptSynchronousHydration(B fiber)  → SelectiveHydrationLane
+  ├─ B hydrated
+  └─ Queued click replayed on now-interactive B
+
+  A and C continue hydrating in background at OffscreenLane.</pre>
+
+  <p>It happens in three steps, and you can see each one in the source below: <strong>detect</strong> that the event landed on a dehydrated boundary, <strong>queue</strong> the event while <strong>boosting</strong> that boundary's hydration, then <strong>replay</strong> the event once hydration finishes.</p>
+
+  <h3>Lazy loading: the dehydrated boundary</h3>
+  <p>The server can render a lazily-loaded component synchronously, because in the server process it just imports the module eagerly. The browser receives that HTML right away — but the matching JavaScript chunk may not have arrived yet. React's answer is to keep the server HTML on screen and mark the boundary <em>dehydrated</em> until the chunk is ready.</p>
+
+  <p>Fizz writes small comment markers into the HTML so the client can tell, per boundary, whether the content inside is ready, still pending, or a forced fallback:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">SUSPENSE_START_DATA         = "$"   // ready content inside
+SUSPENSE_PENDING_START_DATA = "$?"  // content still pending (fallback visible)
+SUSPENSE_FALLBACK_START_DATA= "$!"  // fallback forced (e.g. error)</code></pre>
+
+  <p>So the browser receives one of these two shapes, depending on whether the content was ready when the server flushed:</p>
+  <pre><code class="language-js">// Content resolved before flush:
+&lt;!--$--&gt;&lt;div&gt;ComponentA content&lt;/div&gt;&lt;!--/$--&gt;
+
+// Content was pending at flush time:
+&lt;!--$?--&gt;&lt;template id="B:0"&gt;&lt;/template&gt;&lt;div&gt;Loading...&lt;/div&gt;&lt;!--/$?--&gt;</code></pre>
+
+  <p>On the client, when <code>hydrateRoot()</code> reaches a boundary whose chunk has not loaded, it does <strong>not</strong> tear down the server HTML. It records "hydrate this later" by storing a small dehydrated state on the Suspense fiber and creating a placeholder fiber that points at the existing server DOM:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// Suspense fiber during hydration (before chunk loads):
+{
+  dehydrated: suspenseInstance,          // reference to the <!--$--> comment node
+  treeContext: getSuspendedTreeContext(), // saved tree position for useId
+  retryLane: 536870912,
+  hydrationErrors: null
+}
+
+workInProgress.memoizedState = suspenseState;
+// Creates placeholder fiber pointing to the SSR HTML:
+createFiberFromDehydratedFragment(suspenseInstance);</code></pre>
+
+  <p>The user keeps seeing real content the entire time. Notice <code>treeContext</code> is saved here — that's the saved tree position that later keeps <code>useId</code> stable when this boundary finally hydrates (more on that below).</p>
+
+  <pre class="diagram">Server:      [Render ComponentA] ──► [Send HTML]
+                                          │
+Browser:     [Receive HTML] ─────────────────────────────────────►
+             [Show SSR content immediately — no JS required]
+                  │
+Main JS:    ──────[Load]──[Execute]
+                           │
+                           ▼
+                    [hydrateRoot()]
+                           │
+                           └── ComponentA chunk not loaded yet
+                               → keep SSR HTML, create DehydratedFragment
+
+ComponentA  ──────────────────────[chunk loads]──[execute]
+chunk:                                               │
+                                                     ▼
+                                            [Hydrate that one Suspense boundary]</pre>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p>The SSR HTML is the source of truth for what the user sees. React never removes it until the JS chunk is ready. The key phrase in the source: <em>"the child points to a dehydrated fragment, which contains the DOM rendered by the server."</em></p>
+  </aside>
+
+  <h3>Streaming SSR with Fizz</h3>
+  <p><strong>Fizz</strong> is the name of React's server renderer (it lives in <code>ReactFizzServer.js</code>). It is a completely separate thing from the client reconciler — there are no fibers, no double-buffering, no commit phase, and no effects on the server. Fizz walks the element tree and produces HTML text.</p>
+
+  <pre class="diagram">CLIENT (react-dom)              SERVER (react-dom/server — Fizz)
+┌───────────────────────┐       ┌───────────────────────┐
+│  Fiber tree           │       │  No fibers             │
+│  Double-buffering     │       │  Lightweight tasks     │
+│  Commit phase         │       │  No commit phase       │
+│  Effects run          │       │  No effects            │
+│  DOM mutations        │       │  Outputs HTML text     │
+└───────────────────────┘       └───────────────────────┘</pre>
+
+  <p>"Streaming" means Fizz does not wait for the slow parts. When a component inside <code>&lt;Suspense&gt;</code> throws a promise (it is waiting on data), Fizz flushes the <em>fallback</em> now and registers a callback to come back later. The moment that promise resolves, Fizz streams the real content plus a tiny inline script that swaps it into place.</p>
+
+  <p>The browser first receives the pending placeholder. Later, when the promise resolves, it receives the real segment (hidden) followed by a one-line script that moves it into the placeholder's spot:</p>
+  <pre><code class="language-js">// Placeholder injected immediately:
+&lt;!--$?--&gt;&lt;template id="B:0"&gt;&lt;/template&gt;&lt;div&gt;Loading...&lt;/div&gt;&lt;!--/$?--&gt;
+
+// When promise resolves, Fizz streams this inline script:
+&lt;div hidden id="S:1"&gt;&lt;div&gt;Actual Content&lt;/div&gt;&lt;/div&gt;
+&lt;script&gt;$RC("B:0", "S:1")&lt;/script&gt;
+// $RC = replaceContent — swaps the placeholder with the real segment</code></pre>
+
+  <p>That single helper <code>$RC</code> is the whole streaming trick on the browser side: find the hidden real segment, drop it where the placeholder was, remove the fallback. No framework code needs to have loaded yet — it is plain inline JavaScript shipped with the HTML.</p>
+
+  <pre class="diagram">T=0ms    renderSuspenseBoundary starts
+          └─ Content throws Promise → spawnNewSuspendedRenderTask()
+             promise.then(ping, ping)
+          └─ Queue fallback task
+
+T=1ms    Flush to stream
+          └─ Content still pending
+             Output: &lt;!--$?--&gt;&lt;template id="B:0"&gt;&lt;/template&gt;
+                     &lt;div&gt;Loading...&lt;/div&gt;
+          Browser shows "Loading..."
+
+T=500ms  Promise resolves → ping() fires
+          └─ retryTask() renders actual content
+          └─ Stream: &lt;script&gt;$RC("B:0","S:1")&lt;/script&gt;
+          Browser swaps to "Actual Content"</pre>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Scenario</th><th>HTML emitted</th></tr></thead>
+    <tbody>
+      <tr><td>Content completes before flush</td><td>Real content directly, no fallback</td></tr>
+      <tr><td>Content suspends (throws promise)</td><td><code>&lt;!--$?--&gt;</code> placeholder + fallback, later inline <code>&lt;script&gt;</code></td></tr>
+      <tr><td>Content errors</td><td><code>&lt;!--$!--&gt;</code>, React on client retries</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Fork and <code>useId</code>: stable IDs across server and client</h3>
+  <p>Streaming and selective hydration both rely on one promise: the server and client must agree on each component's identity, even though pieces arrive out of order. <code>useId</code> is where that promise gets tested.</p>
+
+  <p><code>useId</code> does <strong>not</strong> use a global counter. A counter would never line up when boundaries stream in late or hydrate out of order. Instead it encodes the component's <em>position in the tree</em> as a binary path. Both sides walk the same tree and reach the same number — as long as the tree structure is the same on both sides.</p>
+
+  <p>A <strong>fork</strong> is the part that needs encoding: any parent with <em>multiple children</em> (an array, or a <code>.map()</code>). A single child changes nothing; siblings each need to record "I am child N of M" so their paths stay distinct.</p>
+
+  <pre class="diagram">Single child — NOT a fork (transparent to useId):
+  &lt;Parent&gt;
+    &lt;Child /&gt;
+  &lt;/Parent&gt;
+
+Multiple children — IS a fork:
+  &lt;Parent&gt;
+    &lt;Child /&gt;   sibling 0
+    &lt;Child /&gt;   sibling 1
+    &lt;Child /&gt;   sibling 2
+  &lt;/Parent&gt;
+
+  Each branch: "I am child N of M" → encoded into the useId path</pre>
+
+  <p>That binary path is exactly what gets compared. Both server and client run the same encoding, so the IDs agree precisely when the tree paths agree:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// ReactFizzTreeContext.js — every fork encodes position in binary:
+// 00101       00010001011010101
+// +--+--+     +--------+-------+
+// Fork 5 of 20     Parent id
+//
+// Both server and client call the same pushTreeId() logic,
+// so IDs match when — and only when — the tree paths match.</code></pre>
+
+  <p>This is why a single-child wrapper does not matter. The client always creates an <code>OffscreenComponent</code> fiber inside every Suspense boundary; the server (Fizz) does not. But because that wrapper is a single child that does not call <code>useId</code> itself, it is a <strong>transparent indirection</strong> — it contributes zero bits to the path, so both sides still agree.</p>
+
+  <pre class="diagram">&lt;&gt;                        &lt;&gt;
+  &lt;Indirection&gt;              &lt;A /&gt;
+    &lt;A /&gt;                    &lt;B /&gt;
+  &lt;/Indirection&gt;           &lt;/&gt;
+  &lt;B /&gt;
+&lt;/&gt;
+
+These two trees produce THE SAME useId values — Indirection is transparent.</pre>
+
+  <p>So when does <code>useId</code> actually mismatch? Only when the tree <em>genuinely</em> differs between server and client. Timing and wrappers are safe; structural differences are not:</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Factor</th><th>Causes mismatch?</th></tr></thead>
+    <tbody>
+      <tr><td><code>OffscreenComponent</code> (single child, no useId)</td><td>No — transparent</td></tr>
+      <tr><td>Promise timing (early vs late resolution)</td><td>No — tree context is saved/restored per boundary</td></tr>
+      <tr><td>Streaming (content arrives via <code>&lt;script&gt;</code>)</td><td>No — saved context travels with the content</td></tr>
+      <tr><td>Conditional rendering (<code>typeof window !== 'undefined'</code>)</td><td>Yes — different subtree on server vs client</td></tr>
+      <tr><td>Server renders fallback, client hydrates content</td><td>Yes — completely different tree paths</td></tr>
+      <tr><td>Different number of siblings anywhere in tree</td><td>Yes — fork count changes the encoded path</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>When you do hit one, the two fixes are: keep the <code>useId</code> call on stable ground (above the Suspense boundary, passed in as a prop), and make sure the server and client read the same data state.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-jsx">// 1. Move useId outside the Suspense boundary so it's on stable ground:
+function Parent() {
+  const id = useId();   // stable — not inside any Suspense
+  return (
+    &lt;Suspense fallback={&lt;Loading /&gt;}&gt;
+      &lt;Child id={id} /&gt;  {/* pass as prop */}
+    &lt;/Suspense&gt;
+  );
+}
+
+// 2. Ensure server and client see the same data state:
+// Bad — timing varies:
+const data = useSuspenseQuery(key);
+
+// Better — same promise on both sides:
+const data = use(prefetchedPromise);</code></pre>
+
+  <h3>See it in the source</h3>
+  <p>The conceptual pieces above each map to a real function. These are the heavier blocks — open the ones you want to study line by line.</p>
+
+  <details>
+    <summary>Selective hydration — detect, queue &amp; boost, replay (the three steps)</summary>
+    <p class="src-label">Step 1 — detect the dehydrated boundary</p>
+    <pre><code class="language-js">function findInstanceBlockingEvent(domEventName, eventSystemFlags, targetContainer, nativeEvent) {
+  var nativeEventTarget = getEventTarget(nativeEvent);
+  var targetInst = getClosestInstanceFromNode(nativeEventTarget);
+
+  if (targetInst !== null) {
+    var nearestMounted = getNearestMountedFiber(targetInst);
+    if (nearestMounted.tag === SuspenseComponent) {
+      var instance = getSuspenseInstanceFromFiber(nearestMounted);
+      if (instance !== null) {
+        return instance;   // signals: "this event is blocked on a dehydrated boundary"
+      }
+    }
+  }
+  return null;
+}</code></pre>
+    <p class="src-label">Step 2 — queue the event and boost hydration</p>
+    <pre><code class="language-js">function dispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay(...) {
+  var blockedOn = findInstanceBlockingEvent(domEventName, ...);
+  if (blockedOn === null) return;   // not blocked, dispatch normally
+
+  if (queueIfContinuousEvent(blockedOn, domEventName, ...)) return; // queued
+
+  // Discrete event: synchronously boost hydration priority
+  while (blockedOn !== null) {
+    var fiber = getInstanceFromNode(blockedOn);
+    if (fiber !== null) {
+      attemptSynchronousHydration(fiber);  // priority boost!
+    }
+    blockedOn = findInstanceBlockingEvent(...);
+  }
+}</code></pre>
+    <p><strong>Step 3 — replay.</strong> Events are stored in named queues (<code>queuedDiscreteEvents</code>, <code>queuedPointers</code>, etc.) and replayed when <code>attemptReplayContinuousQueuedEvent</code> fires. The full list of replayable discrete events includes <code>click</code>, <code>mousedown</code>, <code>keydown</code>, <code>pointerdown</code>, <code>touchstart</code>, <code>drop</code>, <code>change</code>, <code>submit</code>, and more.</p>
+  </details>
+
+  <details>
+    <summary>Lazy loading — the lazy initializer status machine</summary>
+    <pre><code class="language-js">function lazyInitializer(payload) {
+  if (payload._status === -1) {           // -1 = not started
+    var thenable = payload._result();     // kick off the import()
+    thenable.then(
+      (moduleObject) =&gt; { payload._status = 1; payload._result = moduleObject; },
+      (error)        =&gt; { payload._status = 2; payload._result = error; }
+    );
+    payload._status = 0;                  // 0 = pending
+    payload._result = thenable;
+  }
+  if (payload._status === 1) return payload._result.default;  // resolved
+  throw payload._result;                  // throw promise → Suspense catches
+}</code></pre>
+  </details>
+
+  <details>
+    <summary>Fizz — renderSuspenseBoundary (try content, else queue a fallback)</summary>
+    <pre><code class="language-js">// ReactFizzServer.js — renderSuspenseBoundary (simplified):
+try {
+  renderNode(request, task, content, -1);   // STEP 1: try to render children
+
+  contentRootSegment.status = COMPLETED;
+  if (newBoundary.pendingTasks === 0) {
+    newBoundary.status = COMPLETED;
+    return;   // SUCCESS — no fallback ever needed, emit content directly
+  }
+} catch (error) {
+  newBoundary.status = CLIENT_RENDERED;   // ERROR — hand off to client
+}
+
+// If we reach here: content is pending (threw a promise)
+// spawnNewSuspendedRenderTask() already registered: promise.then(ping, ping)
+
+// STEP 2: queue a fallback render task
+const suspendedFallbackTask = createRenderTask(request, null, fallback, ...);
+request.pingedTasks.push(suspendedFallbackTask);</code></pre>
+  </details>
+
+  <details>
+    <summary>useId — the Forked flag, mountId, and saving/restoring tree context</summary>
+    <p class="src-label">Forked — an O(1) record that a fiber belongs to an array</p>
+    <pre><code class="language-js">var Forked = 1048576;   // bit 20
+
+// SET during reconciliation of array children:
+function placeChild(newFiber, lastPlacedIndex, newIndex) {
+  newFiber.index = newIndex;
+  if (!shouldTrackSideEffects) {
+    // During hydration, useId needs to know about array membership.
+    newFiber.flags |= Forked;   // only set for siblings in arrays!
+  }
+}
+
+// CHECK in beginWork:
+function isForkedChild(workInProgress) {
+  return (workInProgress.flags &amp; Forked) !== NoFlags;
+}
+
+// USE — only for pushTreeId (the only consumer of this flag):
+if (getIsHydrating() &amp;&amp; isForkedChild(workInProgress)) {
+  var slotIndex    = workInProgress.index;
+  var numberOfForks = getForksAtLevel();
+  pushTreeId(workInProgress, numberOfForks, slotIndex);
+}</code></pre>
+    <p class="src-label">mountId — capital R when hydrating, lowercase r when pure client-render</p>
+    <pre><code class="language-js">// Client-side mountId (react-dom):
+function mountId() {
+  var hook = mountWorkInProgressHook();
+  var root = getWorkInProgressRoot();
+  var identifierPrefix = root.identifierPrefix;
+  var id;
+
+  if (getIsHydrating()) {
+    // Hydration path — tree-position-based, capital 'R':
+    id = ':' + identifierPrefix + 'R' + treeId + ':';
+  } else {
+    // Pure client-render path — sequential, lowercase 'r':
+    id = ':' + identifierPrefix + 'r' + globalClientId.toString(32) + ':';
+  }
+
+  hook.memoizedState = id;
+  return id;
+}</code></pre>
+    <p class="src-label">The saved tree context travels with the boundary</p>
+    <pre><code class="language-js">// Server saves context when streaming a dehydrated boundary:
+var suspenseState = {
+  dehydrated: suspenseInstance,
+  treeContext: getSuspendedTreeContext(),   // ← saved!
+  retryLane: OffscreenLane
+};
+
+// Client restores it when hydrating that boundary:
+function reenterHydrationStateFromDehydratedSuspenseInstance(
+  fiber, suspenseInstance, treeContext
+) {
+  if (treeContext !== null) {
+    restoreSuspendedTreeContext(fiber, treeContext);  // ← restored!
+  }
+  return true;
+}</code></pre>
+  </details>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha — why not just check <code>fiber.sibling !== null</code>?</div>
+    <p>The last child in an array has <code>sibling = null</code> — exactly the same as a single, non-array child. The two cases are indistinguishable from the sibling pointer alone. Additionally, the total sibling count is only known <em>after</em> the loop that creates all children completes — but each fiber's <code>Forked</code> flag must be set <em>while</em> the loop runs. The flag is the only O(1) record that "this fiber is part of an array." Checking it later avoids an O(n) sibling traversal during render.</p>
+  </aside>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha — a real <code>useId</code> hydration error</div>
+    <pre><code class="language-js">// What you see in the console:
+// Server: id="radix-:R19d5rd9etb:"
+// Client: id="radix-:Rad5rd9etb:"
+//                    ^^
+//                    Different tree path encoded here!</code></pre>
+    <p>The most common triggers: a <code>typeof window !== 'undefined'</code> guard that renders different JSX on server vs client, a <code>&lt;Suspense&gt;</code> boundary that showed fallback on the server but shows content on the client, or an inconsistent array length somewhere in the tree. Promise timing and the <code>OffscreenComponent</code> wrapper are <em>not</em> causes — their context is saved and restored per boundary.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li><code>&lt;Suspense&gt;</code> is the unit of both streaming and hydration: each boundary gets its own hydration lane (<code>OffscreenLane</code> when content is visible), and a click on a dehydrated boundary boosts it to <code>SelectiveHydrationLane</code>, then the queued event is replayed — never lost.</li>
+      <li>Fizz streams a pending boundary as a <code>&lt;!--$?--&gt;</code> placeholder, then later sends the hidden real segment plus an inline <code>$RC(...)</code> script that swaps it in — all before any framework code has to load.</li>
+      <li><code>useId</code> encodes tree position as a binary path, not a counter, so server and client agree exactly when their tree structures agree; transparent single-child wrappers and streaming timing don't break it, but genuinely different subtrees do.</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>A user clicks a button inside a <code>&lt;Suspense&gt;</code> boundary that has not hydrated yet. Walk the three steps React takes. Is the click lost?</li>
+      <li>You see <code>id="...:R19d5rd9etb:"</code> on the server but <code>id="...:Rad5rd9etb:"</code> on the client. Which of these is the likely cause, and which two are definitely <em>not</em>: (a) a <code>typeof window !== 'undefined'</code> branch, (b) the promise resolving 400 ms later than last time, (c) the <code>OffscreenComponent</code> wrapper inside Suspense?</li>
+      <li>Spot the wrong reasoning: <em>"The last child of a <code>.map()</code> has <code>sibling === null</code>, so React can detect array membership just by checking <code>fiber.sibling</code> — the <code>Forked</code> flag is redundant."</em></li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p>1. No — the click is preserved. <strong>Detect:</strong> <code>findInstanceBlockingEvent</code> sees the nearest mounted fiber is a <code>SuspenseComponent</code> and returns its instance, signalling the event is blocked on a dehydrated boundary. <strong>Queue &amp; boost:</strong> the event is saved in a queue (e.g. <code>queuedDiscreteEvents</code>) and <code>attemptSynchronousHydration</code> boosts that boundary to <code>SelectiveHydrationLane</code> so it hydrates first. <strong>Replay:</strong> once that one boundary is hydrated, the queued click is replayed on the now-interactive node. Other boundaries keep hydrating in the background at <code>OffscreenLane</code>.</p>
+      <p>2. The likely cause is <strong>(a)</strong>, the <code>typeof window</code> branch — it produces a genuinely different subtree on server vs client, so the encoded tree path differs. <strong>(b)</strong> and <strong>(c)</strong> do not cause a mismatch: the boundary's <code>treeContext</code> is saved on the server and restored on the client, so late promise resolution and streaming timing are safe; and the single-child <code>OffscreenComponent</code> is a transparent indirection that contributes zero bits to the path.</p>
+      <p>3. It's wrong because a lone single child <em>also</em> has <code>sibling === null</code> — so the sibling pointer can't tell "last item of an array" apart from "the only child." On top of that, the total sibling count isn't known until the child-creation loop finishes, but the flag must be set while the loop runs. <code>Forked</code> is the O(1) per-fiber record of array membership; reconstructing it later from sibling pointers would be an O(n) traversal.</p>
+    </details>
+  </aside>
+</section>
+<nav class="pager"><a class="prev" href="8-1.html"><span class="dir">← Previous</span><span class="ttl">8.1 SSR and hydration basics</span></a><a class="next" href="8-3.html"><span class="dir">Next →</span><span class="ttl">8.3 React Server Components and the Flight protocol</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

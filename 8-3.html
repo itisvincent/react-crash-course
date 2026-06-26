@@ -1,0 +1,490 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>8.3 React Server Components and the Flight protocol — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html" class="active"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 8 · Server-Side React · 8.3</div>
+<div class="part-banner">Module 8 · Server-Side React</div>
+<section class="module" id="l-8-3">
+  <h2 class="ch-title"><span class="ch-num">8.3</span> React Server Components and the Flight protocol</h2>
+
+  <p>A Server Component can <code>await</code> a database, read a secret key, or touch the file system. None of that can ever ship to a browser. So how does its rendered UI get to the client at all — and how does React keep the interactive parts working alongside it?</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>Read a real <strong>Flight</strong> payload row by row and say what each line means.</li>
+      <li>Explain the <strong>server/client component boundary</strong> — what collapses to plain output, and what stays a "hole" for the browser to fill in.</li>
+      <li>Say why fibers can never cross the wire, and why <code>react-dom</code> needs <em>zero</em> RSC-specific code to handle the result.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> lesson 8.1 (how the server emits HTML and the client hydrates it) and 8.2 (streaming and selective hydration). This lesson assumes you know what a React <em>element</em> is and what a <em>Fiber</em> is.</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Server Components can never be sent to the browser as JavaScript — they may await databases, import secrets, and do server-only work. So React invented a <strong>wire format</strong> that carries only the <em>output</em> of those components: serialized React Elements, not fibers, not functions, not HTML. That wire format is called <strong>Flight</strong>. The client reads Flight rows, reconstructs a React element tree, then feeds it to the <em>same</em> reconciler JSX uses. RSC is a new <em>producer</em> of elements — nothing more.</p>
+  </aside>
+
+  <h3>Flight is a wire format for element <em>output</em></h3>
+
+  <p>Start with the one idea everything else hangs on. The Flight Protocol is React's wire format for streaming React Server Component output from server to client. It serializes <strong>React Elements</strong> (not Fibers) into a JSON-like, streamable line-based format.</p>
+
+  <p>The Server Component function itself never travels. It runs once on the server, produces an element like <code>&lt;div&gt;John&lt;/div&gt;</code>, and then it is <em>erased</em>. Only that element — a plain, serializable description — goes onto the wire.</p>
+
+  <h3>An element on the wire is just an array</h3>
+
+  <p>A React element in your code is an object with a <code>type</code>, a <code>key</code>, and <code>props</code>. On the wire, Flight writes that same shape as a small array whose first slot is the marker <code>"$"</code> — meaning "this is a React element."</p>
+
+  <p class="src-label">Element marker anatomy</p>
+  <pre class="diagram">["$", "div", null, {"children": [...]}]
+  │     │     │          │
+  │     │     │          └── props (including children)
+  │     │     └── React key (null if none)
+  │     └── type  (string for host, or a row reference like "$1" or "$L3")
+  └── Element marker — "this is a React element"
+
+Maps to a React Element:
+{
+  $$typeof: Symbol(react.element),
+  type: "div",
+  key: null,
+  props: { children: [...] }
+}</pre>
+
+  <p>So <code>["$","div",null,{"children":"Hello"}]</code> on the wire becomes the element <code>{ type:"div", props:{children:"Hello"} }</code> in the browser. Same description, two encodings.</p>
+
+  <h3>The payload is a stream of <code>ID:VALUE</code> rows</h3>
+
+  <p>A Flight payload is not one big blob. It is a sequence of lines. Each line follows the pattern <code>ID:VALUE</code>. Rows can arrive <strong>out of order</strong> — the stream stays open until all pending work resolves.</p>
+
+  <p class="src-label">Line format example</p>
+  <pre class="diagram">1:"$Sreact.suspense"    &larr; Row ID 1 (a Symbol definition)
+0:[...]                 &larr; Row ID 0 (the root element)
+3:I[...]                &larr; Row ID 3 (a Client Component import)
+4:{...}                 &larr; Row ID 4 (plain data — Server Action metadata)
+2:[...]                 &larr; Row ID 2 (streamed later)</pre>
+
+  <p>The row ID is a handle. One row can point at another by its ID, which is how the format stays flat while still describing a tree. A handful of one- and two-character prefixes tell the client how to read each value.</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Prefix</th><th>Meaning</th><th>Example</th></tr></thead>
+    <tbody>
+      <tr><td><code>$</code></td><td>React Element marker (position 0 in the array)</td><td><code>["$","div",null,{}]</code></td></tr>
+      <tr><td><code>$S___</code></td><td>Symbol — creates <code>Symbol.for('___')</code></td><td><code>"$Sreact.suspense"</code></td></tr>
+      <tr><td><code>$L#</code></td><td>Lazy reference — row # may not have arrived yet</td><td><code>"$L2"</code></td></tr>
+      <tr><td><code>$h#</code></td><td>Server Action reference — metadata in row #</td><td><code>"$h4"</code></td></tr>
+      <tr><td><code>$#</code></td><td>Direct row reference — use value from row # now</td><td><code>"$1"</code></td></tr>
+      <tr><td><code>I[...]</code></td><td>Client Component import instruction</td><td><code>I["./Like.js",[],"default"]</code></td></tr>
+      <tr><td><code>{...}</code></td><td>Plain data object (e.g. Server Action metadata)</td><td><code>{"id":"mod#fn","bound":null}</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>The server/client boundary: collapse vs hole</h3>
+
+  <p>Here is the heart of RSC. When the server walks the element tree to build the payload, it treats two kinds of component completely differently.</p>
+
+  <p>A <strong>Server Component</strong> is <em>called</em>. It runs, returns host elements (<code>&lt;div&gt;</code>, <code>&lt;h1&gt;</code>, text), and then the function disappears. We say it <strong>collapses</strong> to its output. By the time the payload is written, there is no trace that <code>&lt;Page&gt;</code> ever existed — only the <code>&lt;div&gt;</code> it produced.</p>
+
+  <p>A <strong>Client Component</strong> is <em>not</em> called on the server. Its source can use <code>useState</code> and the DOM, which the server must not run. Instead the server leaves a <strong>hole</strong>: an import instruction (<code>I[...]</code>) that tells the browser which chunk to load, plus a <code>$L#</code> reference where that component belongs in the tree.</p>
+
+  <pre class="diagram">SERVER                                   CLIENT
+──────                                   ──────
+async function ServerComp() {            // ServerComp doesn't exist here
+  const data = await db.query();
+  return &lt;div&gt;{data.name}&lt;/div&gt;;        { type: "div", props: { children: "John" } }
+}                                        // just the output, not the function
+// erased — only its output travels      createFiberFromElement → Fiber { tag:5, type:"div" }</pre>
+
+  <p>So a Flight payload is a mix: solid blocks of plain host elements (collapsed Server Components) with holes punched in it (Client Component references) that the browser fills by loading and running real code.</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Node in payload</th><th>Host type?</th><th>Collapsed on server?</th><th>Client fiber</th></tr></thead>
+    <tbody>
+      <tr><td>Server Component output — <code>&lt;div&gt;</code>, <code>&lt;h1&gt;</code>, text</td><td>✅</td><td>✅ function ran, only output remains</td><td>HostComponent (5) / HostText (6) / Fragment (7)</td></tr>
+      <tr><td>Client Component reference — <code>I[…]</code> + <code>"$L#"</code></td><td>❌</td><td>❌ left as an un-rendered hole</td><td>FunctionComponent (0) — runs in browser</td></tr>
+      <tr><td>Markers — <code>"$Sreact.suspense"</code>, lazy <code>"$L#"</code></td><td>❌</td><td>partial (fallback now, children later)</td><td>SuspenseComponent (13) / LazyComponent (16)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Why fibers can never go on the wire</h3>
+
+  <p>You might wonder why React serializes <em>elements</em> and not the fiber tree it is about to build anyway. The answer is simple: a fiber is not serializable. The same UI exists in three forms at three stages, and only the element form can be written to text.</p>
+
+  <pre class="diagram">FLIGHT (Wire Format)         REACT ELEMENT              REACT FIBER
+────────────────────         ─────────────              ───────────
+["$","div",null,{}]          {                          {
+                               $$typeof: Symbol,          tag: 5,
+Serializable JSON              type: "div",               type: "div",
+Streamable                     key: null,                 pendingProps: {},
+No functions                   props: {},                 memoizedProps: {},
+References only                _owner: ...                memoizedState: ...,
+                             }                            stateNode: DOM node,
+                                                          updateQueue: ...,
+                             Plain object                 child: Fiber,
+                             Immutable                    sibling: Fiber,
+                             Description only             return: Fiber,
+                                                          flags: ...,
+                                                        }
+                                                        Internal to React
+                                                        Mutable
+                                                        Has state/effects</pre>
+
+  <p>A fiber carries a live DOM node, hook state, and pointers back to its parent and siblings. Those references are circular and tied to one running browser — there is nothing to write to a text stream. An element, by contrast, is a flat, immutable description: pure data.</p>
+
+  <h3>It all funnels into the same reconciler</h3>
+
+  <p>Once the browser's Flight client turns wire rows back into plain elements, RSC is over. From that point on, nothing is RSC-aware. The elements go through <code>reconcileChildren</code> → <code>createFiberFromElement</code> — the <em>exact</em> path that JSX and SSR hydration use.</p>
+
+  <p>This is why <code>react-dom</code> contains zero RSC-specific code. RSC is not a second renderer in the browser; it is a second <strong>source</strong> of React elements. <code>createFiberFromElement</code> dispatches on <code>element.type</code> alone — a string <code>"div"</code> becomes a host fiber, a resolved function becomes a Client Component fiber. There is no "Server Component" fiber tag, because by the time elements reach the reconciler, Server Components have already collapsed to plain host output.</p>
+
+  <p class="src-label">The real code</p>
+  <p>A real Flight payload (the recipe pagination example). Read it as five rows — the order they were flushed in, which is not their numeric order:</p>
+  <pre><code class="language-js">1:"$Sreact.suspense"
+0:["$","div",null,{"children":[["$","h1",null,{"children":"Pagination"}],["$","$1",null,{"fallback":["$","p",null,{"style":{"color":"#888"},"children":"Loading recipes..."}],"children":"$L2"}]]}]
+3:I["client",[],"Paginator"]
+4:{"id":"loadMore#loadMore","bound":null}
+2:["$","$L3",null,{"initialItems":[["$","div","1",{"style":{"padding":12},"children":[["$","strong",null,{"children":"Pasta Carbonara"}]]}],["$","div","2",{"style":{"padding":12},"children":[["$","strong",null,{"children":"Grilled Cheese"}]]}]],"initialCursor":2,"loadMoreAction":"$h4"}]</code></pre>
+
+  <ul>
+    <li><strong>Row 1</strong> — a Symbol. <code>$S</code> creates <code>Symbol.for('react.suspense')</code>, which becomes the <em>type</em> of the Suspense element used in row 0.</li>
+    <li><strong>Row 0</strong> — the root element tree. <code>"$1"</code> is a direct reference to the Suspense symbol from row 1. <code>"$L2"</code> is a lazy reference — the Paginator's children that will stream in later as row 2.</li>
+    <li><strong>Row 3</strong> — a Client Component import. The <code>I</code> prefix tells the browser to load Paginator from its chunk. The three slots are <code>[moduleId, asyncChunks, exportName]</code>.</li>
+    <li><strong>Row 4</strong> — Server Action metadata, plain JSON with no <code>"$"</code> marker. The client builds a callable stub from <code>id</code>; the function body never crosses the wire.</li>
+    <li><strong>Row 2</strong> — the Paginator element, streamed last. <code>"$L3"</code> lazily references the import from row 3; <code>"$h4"</code> references the action metadata from row 4.</li>
+  </ul>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p>Row 4 is <em>not</em> a React element — no <code>["$",…]</code> wrapper — because it is Server Action metadata, not UI. When the browser sees <code>"$h4"</code> it creates a callable function backed by this metadata, not a component.</p>
+  </aside>
+
+  <details>
+    <summary>Show the full source — why fibers can't serialize, and the handoff into the reconciler</summary>
+
+    <p class="src-label">Why Fibers cannot be serialized</p>
+    <pre><code class="language-js">// A Fiber contains circular, non-serializable references:
+{
+  stateNode: HTMLDivElement,  // DOM node — not JSON
+  updateQueue: {...},         // circular references
+  memoizedState: {...},       // hooks linked list
+  child: Fiber,               // circular
+  sibling: Fiber,             // circular
+  return: Fiber,              // circular
+  alternate: Fiber,           // circular
+}
+
+// A React Element is just a plain, serializable description:
+{
+  $$typeof: Symbol(react.element),
+  type: "div",
+  key: null,
+  props: { children: "Hello" }  // fully serializable
+}</code></pre>
+
+    <p class="src-label">createFiberFromElement — Flight elements are plain objects; the same path JSX uses</p>
+    <pre><code class="language-js">function createFiberFromElement(element, mode, lanes) {
+  var fiber = createFiberFromTypeAndProps(
+    element.type,   // "div" or a resolved Client Component function
+    element.key,
+    element.props,  // { children: "Hello" }
+    element._owner,
+    mode,
+    lanes
+  );
+  return fiber;
+}</code></pre>
+
+    <p class="src-label">Concrete payload for a server component that renders a client component</p>
+    <pre><code class="language-jsx">// Server Component
+function Page() {
+  return (
+    &lt;div&gt;
+      &lt;h1&gt;Title&lt;/h1&gt;
+      &lt;LikeButton /&gt;   {/* CLIENT Component */}
+    &lt;/div&gt;
+  )
+}
+
+// Flight payload produced:
+// 1:I["./LikeButton.js",[],"default"]         &larr; client reference (NOT host, NOT collapsed)
+// 0:["$","div",null,{"children":[
+//      ["$","h1",null,{"children":"Title"}],  &larr; collapsed server output (host)
+//      ["$","$L1",null,{}]                    &larr; hole pointing at the client component
+// ]}]
+//
+// &lt;Page&gt; never appears in the payload — it collapsed to its output (the div).
+// &lt;LikeButton&gt; is a hole — tag-0 FunctionComponent fiber that runs in the browser.</code></pre>
+  </details>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>The mental model "server renders HTML, browser displays HTML" only describes the <strong>first</strong> request. After that, Next.js App Router is a client-side React app that fetches <em>serialized component trees</em> (Flight) and patches the DOM in place. A bare <code>&lt;a&gt;</code> instead of <code>&lt;Link&gt;</code>, <code>window.location.href = …</code>, or a middleware redirect forces a hard reload and breaks state preservation.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>Flight is a streamable, line-based wire format that carries serialized React <strong>elements</strong> — the <em>output</em> of Server Components, never their functions, fibers, or HTML.</li>
+      <li>At the boundary, Server Components <strong>collapse</strong> to plain host elements; Client Components stay as <strong>holes</strong> (<code>I[…]</code> import + <code>$L#</code>) the browser fills by loading real code.</li>
+      <li>Fibers can't be serialized (DOM refs, circular links), so the client rebuilds them — feeding the decoded elements into the <em>same</em> <code>createFiberFromElement</code> path JSX uses, which is why <code>react-dom</code> has zero RSC code.</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>Decode this wire row by hand: <code>["$","h1",null,{"children":"Title"}]</code>. What React element does it become?</li>
+      <li>A Server Component <code>ProfileCard</code> returns <code>&lt;div&gt;{user.name}&lt;/div&gt;</code>. On the client, does the fiber created for it have <code>type</code> equal to <code>"ProfileCard"</code> or <code>"div"</code>? Why?</li>
+      <li>Spot the wrong reasoning: "Flight is slower than SSR because <code>react-dom</code> needs special code to turn Server Component output into fibers." What's wrong with that sentence?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p><strong>1.</strong> The first slot <code>"$"</code> is the element marker, so the rest reads as <code>type="h1"</code>, <code>key=null</code>, <code>props={children:"Title"}</code>. It becomes <code>{ $$typeof: Symbol(react.element), type:"h1", key:null, props:{children:"Title"} }</code> — exactly what the JSX <code>&lt;h1&gt;Title&lt;/h1&gt;</code> would produce.</p>
+      <p><strong>2.</strong> <code>"div"</code>. <code>ProfileCard</code> ran on the server, produced a <code>&lt;div&gt;</code> element, and was then <em>erased</em> — only its output travels in the payload. The client receives <code>{ type:"div", props:{children:user.name} }</code>, so <code>createFiberFromElement</code> makes a tag-5 HostComponent fiber. There is no <code>ProfileCard</code> fiber tag; the function never reaches the browser.</p>
+      <p><strong>3.</strong> <code>react-dom</code> has <em>no</em> RSC-specific code at all. RSC is a second <em>source</em> of React elements, not a second renderer. The only RSC-aware code on the client (<code>react-server-dom-webpack/client</code>) turns wire rows into plain elements; from there they go through the ordinary <code>reconcileChildren</code> → <code>createFiberFromElement</code> path — the same one JSX and SSR hydration use.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="8-2.html"><span class="dir">← Previous</span><span class="ttl">8.2 Streaming SSR and selective hydration</span></a><a class="next" href="9-1.html"><span class="dir">Next →</span><span class="ttl">9.1 Worked examples</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

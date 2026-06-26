@@ -1,0 +1,573 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>7.2 Error boundaries: what they catch — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html" class="active"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 7 · Suspense, Errors & Activity · 7.2</div>
+<div class="part-banner">Module 7 · Suspense, Errors & Activity</div>
+<section class="module" id="l-7-2">
+  <h2 class="ch-title"><span class="ch-num">7.2</span> Error boundaries: what they catch</h2>
+
+  <!-- 1. WHY THIS MATTERS -->
+  <p>You wrap part of your app in an Error Boundary so a single crash shows a friendly message instead of a blank white screen. But then a button handler throws, and the boundary does <em>nothing</em> — the error sails straight past it to the browser console. This lesson explains the one simple rule that decides whether a boundary catches an error or not, and why that rule exists.</p>
+
+  <!-- 2. GOALS -->
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>explain what the <code>DidCapture</code> flag does and why it forces a re-render of the boundary</li>
+      <li>predict, for any throw, whether an Error Boundary will catch it — using one rule, not a memorized list</li>
+      <li>explain why Suspense content vanishes when JavaScript is turned off during server-side rendering</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> lesson 7.1 showed how a <em>promise</em> thrown during render unwinds up to the nearest Suspense boundary. This lesson is the same unwind machinery, but for a real <code>Error</code> instead of a promise — so it helps to have 7.1 fresh.</p>
+  </aside>
+
+  <!-- 3. THE IDEA, PLAIN -->
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Think of React as a careful chef running a kitchen. While the chef is personally cooking — rendering your components, running your effects — they wear oven mitts: if a pot catches fire (a throw), they grab it and hand it to the Error Boundary. But the moment the chef hands a plate to a <em>waiter</em> (a click handler, a <code>setTimeout</code>, a resolved promise), the chef has stepped away. If the waiter trips, the chef never sees it — there are no mitts on, because React isn't holding the pan anymore. An Error Boundary only catches what React itself is actively running.</p>
+  </aside>
+
+  <!-- 4. BUILD IT UP -->
+  <h3>What an Error Boundary actually is</h3>
+
+  <p>An Error Boundary is just a class component with one or both of these special methods:</p>
+  <ul>
+    <li><code>static getDerivedStateFromError(error)</code> — returns new state so the next render can show an error UI.</li>
+    <li><code>componentDidCatch(error, info)</code> — a place to run a side effect, usually logging.</li>
+  </ul>
+
+  <p>When a component <em>below</em> the boundary throws a non-promise during render, React unwinds up to the nearest Error Boundary and marks its fiber with a flag called <code>DidCapture</code>.</p>
+
+  <pre><code class="language-js">class ErrorBoundary extends React.Component {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(error) {
+    return { hasError: true };   // update state so the next render shows the error UI
+  }
+
+  componentDidCatch(error, info) {
+    logErrorToService(error, info);   // optional side-effect (logging)
+  }
+
+  render() {
+    if (this.state.hasError) return &lt;h1&gt;Something went wrong.&lt;/h1&gt;;
+    return this.props.children;
+  }
+}</code></pre>
+
+  <h3>The <code>DidCapture</code> flag forces a re-render</h3>
+
+  <p>Normally React tries to skip work. If a component's props, context, and pending lanes are all unchanged, React <em>bails out</em> — it reuses last time's result without calling the component again. That is a key optimization.</p>
+
+  <p>But a boundary that just caught an error <strong>must</strong> render again, even though nothing about its props changed — it needs to call <code>getDerivedStateFromError</code> and switch to the error UI. So the <code>DidCapture</code> flag deliberately turns the bailout off.</p>
+
+  <pre class="diagram">  no DidCapture  →  props unchanged?  →  yes  →  bail out (skip the component)
+  DidCapture set →  ignore that check  →  always re-render → show fallback UI</pre>
+
+  <h3>What that looks like during a render pass</h3>
+
+  <p>The flag is read at the very top of <code>beginWork</code>, the function that processes one fiber. If the flag is on, React sets <code>didReceiveUpdate = true</code>, which is its internal way of saying "do not bail out."</p>
+
+  <pre class="diagram">T=0ms  Render child → throws Error
+T=1ms  Mark ErrorBoundary with DidCapture:  workInProgress.flags |= DidCapture
+T=2ms  Unwind stack to ErrorBoundary
+T=3ms  beginWork(&lt;ErrorBoundary&gt;)
+         (flags &amp; DidCapture) !== 0 → didReceiveUpdate = true (no bailout)
+         call getDerivedStateFromError → update state: { hasError: true }
+T=4ms  Render ErrorBoundary's error UI → &lt;h1&gt;Something went wrong.&lt;/h1&gt;</pre>
+
+  <!-- 5. SEE IT IN THE SOURCE -->
+  <p class="src-label">The real code — <code>beginWork</code> in ReactFiberBeginWork.js</p>
+  <pre><code class="language-js">function beginWork(current, workInProgress, renderLanes) {
+  // ... bailout checks ...
+
+  if ((workInProgress.flags &amp; DidCapture) !== NoFlags) {
+    // this fiber caught an error
+    // must re-render even if props / context / lanes unchanged
+    didReceiveUpdate = true;   // NO bailout
+  }
+  // ... continue rendering ...
+}</code></pre>
+
+  <p>Notice this is the exact same flag that Suspense uses in lesson 7.1. A Suspense boundary that catches a thrown promise also gets <code>DidCapture</code> and re-renders its fallback. The trigger differs — a promise versus a real error — but the "stop here, then render the recovery UI" mechanism is shared.</p>
+
+  <h3>The one rule: was the throw inside React's own try-catch?</h3>
+
+  <p>Now the important part — <em>which</em> errors reach a boundary at all. There is a single dividing line, and it is not about <em>what</em> threw but <em>where</em> the code was running when it threw.</p>
+
+  <p>React wraps its own work in <code>try/catch</code>. So anything React itself calls — your component body, the commit phase, your effects — is protected. Anything the <em>browser</em> calls directly, after React has handed control away, is not.</p>
+
+  <pre class="diagram">┌──────────────────────────────────────────────────────────────┐
+│              REACT'S CONTROLLED EXECUTION                    │
+│         (Error Boundaries CAN catch these)                   │
+├──────────────────────────────────────────────────────────────┤
+│  1. Render phase (function component body)                   │
+│  2. Commit phase                                             │
+│  3. useEffect / useLayoutEffect — React runs these!          │
+└──────────────────────────────────────────────────────────────┘
+
+┌──────────────────────────────────────────────────────────────┐
+│              OUTSIDE REACT'S CONTROL                         │
+│         (Error Boundaries CANNOT catch these)                │
+├──────────────────────────────────────────────────────────────┤
+│  1. Event handlers (onClick, onChange, …)                    │
+│  2. setTimeout / setInterval callbacks                       │
+│  3. Promise .then() / .catch() callbacks                     │
+│  4. async/await after the await                              │
+│  5. requestAnimationFrame callbacks                          │
+└──────────────────────────────────────────────────────────────┘</pre>
+
+  <h4>Why a sync throw inside <code>useEffect</code> IS caught</h4>
+
+  <p>An effect feels like "later" code, so it is tempting to assume a boundary can't reach it. But React schedules and runs effect callbacks <em>itself</em>, inside a <code>try/catch</code>. So a throw there is caught and forwarded to the nearest boundary.</p>
+
+  <p class="src-label">The real code — <code>commitPassiveMountEffects</code></p>
+  <pre><code class="language-js">function commitPassiveMountEffects(root, finishedWork) {
+  try {
+    const create = effect.create;
+    effect.destroy = create();   // ← your throw happens here
+  } catch (error) {
+    captureCommitPhaseError(finishedWork, error);  // propagates to nearest ErrorBoundary
+  }
+}</code></pre>
+
+  <h4>Why an event handler throw is NOT caught</h4>
+
+  <p>React attaches a single listener at the root and dispatches events through it (this is delegation, covered in lesson 5.4). But when it finally calls <em>your</em> handler, it does not wrap that call in a <code>try/catch</code> — so a throw there escapes to <code>window.onerror</code>.</p>
+
+  <pre><code class="language-js">// How React attaches event listeners (simplified)
+element.addEventListener('click', (event) =&gt; {
+  const listener = getListener(fiber, 'onClick');
+  listener(event);   // ← if this throws, React can't catch it → window.onerror
+});</code></pre>
+
+  <h4>Why async / Promise <code>.then()</code> throws are NOT caught</h4>
+
+  <pre><code class="language-js">useEffect(() =&gt; {
+  fetch('/bla').then(response =&gt; {
+    throw new Error('Async error');   // ❌ runs in microtask queue, outside React
+  });
+}, []);</code></pre>
+
+  <p>The <code>useEffect</code> callback returns immediately after calling <code>fetch()</code> — no throw at that point, so React's surrounding <code>try/catch</code> sees nothing. The <code>.then()</code> fires later, in a browser microtask, long after React has finished its execution context.</p>
+
+  <h4>The full picture in one table</h4>
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Error location</th><th>Caught by Error Boundary?</th><th>Why</th></tr></thead>
+    <tbody>
+      <tr><td>Render phase (component body)</td><td>✅ Yes</td><td>React's render is wrapped in try-catch</td></tr>
+      <tr><td><code>useEffect</code> sync throw</td><td>✅ Yes</td><td>React executes it in <code>commitPassiveMountEffects</code></td></tr>
+      <tr><td><code>useLayoutEffect</code> sync throw</td><td>✅ Yes</td><td>Same — commit phase wrapper</td></tr>
+      <tr><td>Event handler throw</td><td>❌ No</td><td>Browser calls it directly, no React wrapper</td></tr>
+      <tr><td>Promise <code>.then()</code> throw</td><td>❌ No</td><td>Runs in microtask queue, outside React</td></tr>
+      <tr><td><code>setTimeout</code> callback</td><td>❌ No</td><td>Browser scheduler calls it</td></tr>
+      <tr><td><code>async/await</code> after <code>await</code></td><td>❌ No</td><td>Continuation runs outside React's context</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>The fix: push uncatchable errors back into render</h3>
+
+  <p>If an error happens somewhere a boundary can't reach, you can still get it caught: catch it yourself, store it in state, and <strong>re-throw it during render</strong> — which <em>is</em> inside React's try-catch.</p>
+
+  <pre><code class="language-js">const Component = () =&gt; {
+  const [error, setError] = useState(null);
+  if (error) throw error;   // re-throw during render → ErrorBoundary catches it
+
+  const onClick = () =&gt; {
+    try { riskyOperation(); }
+    catch (e) { setError(e); }   // triggers re-render → throw during render
+  };
+
+  useEffect(() =&gt; {
+    fetch('/bla')
+      .then(res =&gt; res.json())
+      .catch(e =&gt; setError(e));  // same pattern for async errors
+  }, []);
+
+  return &lt;button onClick={onClick}&gt;Click&lt;/button&gt;;
+};</code></pre>
+
+  <h3>A related trap: Suspense without JavaScript</h3>
+
+  <p>Boundaries and Suspense share the same recovery machinery, and they also share a failure mode on the server. When you render on the server and stream HTML, a suspended Suspense boundary sends its fallback first and the real content later, hidden. A tiny inline <code>&lt;script&gt;</code> swaps them once the data lands. If JavaScript never runs, that swap never happens.</p>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>When JavaScript is disabled (or fails to load), Suspense-wrapped content that was streamed in after the initial shell is <strong>hidden permanently</strong>. The user sees the fallback ("Loading…") forever, even though the actual data is sitting right there in the HTML.</p>
+  </aside>
+
+  <h4>Root cause: <code>display: none !important</code> applied by JS</h4>
+
+  <p>When a Suspense boundary is suspended during SSR streaming, React (the server renderer, called <em>Fizz</em>) sends the fallback inline and the real content inside a hidden wrapper. The reveal is done by JavaScript stamping and un-stamping an inline style on the host nodes:</p>
+
+  <p class="src-label">The real code — <code>hideInstance</code> / <code>unhideInstance</code></p>
+  <pre><code class="language-js">function hideInstance(instance) {
+  var style = instance.style;
+  if (typeof style.setProperty === 'function') {
+    style.setProperty('display', 'none', 'important');  // inline !important
+  } else {
+    style.display = 'none';
+  }
+}
+
+function unhideInstance(instance, props) {
+  var styleProp = props[STYLE];
+  var display = styleProp != null &amp;&amp; styleProp.hasOwnProperty('display')
+    ? styleProp.display : null;
+  instance.style.display = dangerousStyleValue('display', display);
+}
+
+// Called from the commit phase when OffscreenComponent visibility changes:
+case OffscreenComponent:
+  if (flags &amp; Visibility) {
+    var isHidden = finishedWork.memoizedState !== null;
+    hideOrUnhideAllChildren(offscreenBoundary, isHidden);
+  }</code></pre>
+
+  <p>The primary content lives inside an <strong>Offscreen</strong> fiber, which is what gets the <code>display: none !important</code>. The fallback sits outside that Offscreen, so it is never hidden:</p>
+
+  <pre class="diagram">Suspense (suspended)
+├─ Offscreen (mode="hidden")   ← PRIMARY CONTENT wrapped here — gets display:none
+│  └─ AsyncComponent
+└─ Fragment                    ← FALLBACK — no inline style → VISIBLE
+   └─ div "Loading…"</pre>
+
+  <h4>With vs without JavaScript</h4>
+
+  <pre class="diagram">SSR STREAMING — WITH JavaScript
+[SERVER]                                    [BROWSER]
+  emit shell + fallback ("Loading…") ──────→ paints shell + fallback ✅
+  data resolves on server
+  stream: &lt;div hidden id="S:0"&gt;real&lt;/div&gt;
+          &lt;script&gt;$RC("B:0","S:0")&lt;/script&gt; → $RC runs: removes fallback,
+                                               moves real content into place
+                                               → real content VISIBLE ✅
+  later: hydrateRoot() attaches event handlers
+
+SSR STREAMING — WITHOUT JavaScript
+[SERVER]                                    [BROWSER, JS disabled]
+  emit shell + fallback ("Loading…") ──────→ paints shell + fallback ✅
+  data resolves on server
+  stream: &lt;div hidden id="S:0"&gt;real&lt;/div&gt;
+          &lt;script&gt;$RC("B:0","S:0")&lt;/script&gt; → $RC NEVER runs
+                                             → real content stays inside &lt;div hidden&gt;
+                                             → fallback "Loading…" stays forever ❌</pre>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p>Content that was in the shell (rendered before the first flush) or in a Suspense boundary that resolved <em>before</em> the first flush is emitted as plain HTML and shows fine without JS. Only content that <strong>suspended and streamed in later</strong> depends on the inline <code>$RC</code> reveal script — and that script is JavaScript.</p>
+  </aside>
+
+  <h4>The correct patterns</h4>
+
+  <p>The takeaway: do not put SEO-critical or must-see content behind Suspense if it must survive without JS. Fetch it on the server and render it directly. Keep Suspense for non-critical enhancements.</p>
+
+  <pre><code class="language-jsx">// ❌ Bad for critical/SEO content — hides if JS fails
+&lt;Suspense fallback={&lt;Loading /&gt;}&gt;
+  &lt;CriticalContent /&gt;
+&lt;/Suspense&gt;
+
+// ✅ Good — fetch on the server, render directly (no Suspense needed)
+const data = await fetchCriticalData();
+&lt;CriticalContent data={data} /&gt;</code></pre>
+
+  <details>
+    <summary>Show the full progressive-enhancement pattern and the attempted workarounds</summary>
+    <pre><code class="language-jsx">// ✅ Progressive enhancement pattern
+export default async function Page() {
+  const criticalData = await fetchCritical();
+
+  return (
+    &lt;&gt;
+      {/* Always visible — no Suspense */}
+      &lt;CriticalContent data={criticalData} /&gt;
+
+      {/* Enhanced with JS only — acceptable for non-critical UI */}
+      &lt;Suspense fallback={&lt;Optional /&gt;}&gt;
+        &lt;Enhancement /&gt;
+      &lt;/Suspense&gt;
+    &lt;/&gt;
+  );
+}</code></pre>
+    <pre><code class="language-css">/* ❌ FAILS — inline !important has higher specificity than any stylesheet */
+[hidden] { display: inherit !important; }</code></pre>
+    <pre><code class="language-html">&lt;!-- ⚠️ HACKY — affects other elements; both fallback + content visible at once --&gt;
+&lt;noscript&gt;
+  &lt;style&gt;[style*="display: none"] { display: block !important; }&lt;/style&gt;
+&lt;/noscript&gt;</code></pre>
+  </details>
+
+  <!-- 6. GOTCHAS -->
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>"Error Boundaries catch errors anywhere below them" is the wrong mental model — it leads to surprise blank screens. They catch errors only where <strong>React</strong> is on the call stack: render, commit, and effects. A throw in an <code>onClick</code>, a <code>setTimeout</code>, or a <code>.then()</code> escapes to the console untouched, because by then the browser — not React — is calling your code.</p>
+  </aside>
+
+  <!-- 7. RECAP -->
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>An Error Boundary is a class with <code>getDerivedStateFromError</code> / <code>componentDidCatch</code>; React marks its fiber <code>DidCapture</code>, which forces a re-render (no bailout) so the error UI shows.</li>
+      <li>One rule decides everything: a boundary catches a throw only if it happened inside React's own <code>try/catch</code> — render, commit, or effects. Browser-invoked code (events, timers, <code>.then()</code>) is not caught. The fix is to catch it yourself and re-throw during render.</li>
+      <li>Suspense and Error Boundaries share the <code>DidCapture</code> machinery; in SSR, Suspended content is hidden with inline <code>display:none !important</code> and revealed by JS, so it stays hidden forever when JS never runs.</li>
+    </ul>
+  </aside>
+
+  <!-- 8. TRY IT -->
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>A <code>&lt;button onClick={() =&gt; { throw new Error('boom') }}&gt;</code> sits inside an Error Boundary. The user clicks it. Does the boundary show its fallback UI? Why or why not?</li>
+      <li>Reading the <code>beginWork</code> snippet: what single line makes a boundary re-render even though its props did not change — and what would happen if that line were removed?</li>
+      <li>A page server-renders a <code>&lt;Suspense&gt;</code> around a product description that resolves <em>after</em> the first HTML flush. A user has JavaScript disabled. What do they see, and which exact mechanism is responsible?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p><strong>1.</strong> No. The throw happens inside an event handler, which the <em>browser</em> calls directly — React does not wrap your <code>onClick</code> in a <code>try/catch</code>. The error escapes to <code>window.onerror</code> and the boundary never sees it. To catch it, the handler would need to <code>catch</code> the error, call <code>setError(e)</code>, and let the component re-throw it during the next render.</p>
+      <p><strong>2.</strong> The line <code>didReceiveUpdate = true;</code> inside the <code>if ((workInProgress.flags &amp; DidCapture) !== NoFlags)</code> block. It disables the bailout optimization for this fiber. Remove it and React would see "props unchanged" and bail out — the boundary would skip rendering, never call <code>getDerivedStateFromError</code>, and never switch to the error UI.</p>
+      <p><strong>3.</strong> They see the fallback ("Loading…") permanently. React hid the real content with <code>style.setProperty('display','none','important')</code> and emitted an inline <code>$RC</code> reveal script to un-hide it once the streamed data arrived. With JS disabled, <code>$RC</code> never runs, the inline <code>display:none !important</code> is never removed, and the real content stays inside its hidden wrapper — even though it is present in the HTML.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="7-1.html"><span class="dir">← Previous</span><span class="ttl">7.1 Suspense: throw, fallback, retry</span></a><a class="next" href="7-3.html"><span class="dir">Next →</span><span class="ttl">7.3 Activity vs Suspense (React 19)</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

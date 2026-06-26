@@ -1,0 +1,632 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>7.3 Activity vs Suspense (React 19) — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html" class="active"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 7 · Suspense, Errors & Activity · 7.3</div>
+<div class="part-banner">Module 7 · Suspense, Errors & Activity</div>
+<section class="module" id="l-7-3">
+  <h2 class="ch-title"><span class="ch-num">7.3</span> Activity vs Suspense (React 19)</h2>
+
+  <!-- 1 · WHY THIS MATTERS -->
+  <p>React 19 ships a second boundary that, like Suspense, can hide part of your tree — it is called <code>&lt;Activity&gt;</code>. They look similar from the outside, so it is easy to assume one is just a flavour of the other. This lesson answers the practical question: <strong>what does Activity actually do, how is its machinery different from Suspense, and when would you reach for each?</strong></p>
+
+  <!-- 2 · GOALS -->
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>You can explain what <code>&lt;Activity mode="hidden"&gt;</code> does and why hidden content keeps its state.</li>
+      <li>You can say how Activity defers work with <strong>lanes</strong> while Suspense defers with a thrown <strong>promise</strong>.</li>
+      <li>You can decide, for a given situation, whether the right tool is Suspense or Activity.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> in <em>7.1 The Suspense mechanism</em> you saw how a component "suspends" by throwing a promise, and how React rewinds to the nearest <code>&lt;Suspense&gt;</code> boundary and shows a fallback. This lesson assumes you remember that throw-and-rewind story; here we contrast it with a very different mechanism.</p>
+  </aside>
+
+  <!-- 3 · THE IDEA, PLAIN -->
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Think of a restaurant kitchen. <strong>Suspense</strong> is the waiter who comes back to a table and says "sorry, the dish isn't ready yet — here's some bread while you wait." <strong>Activity</strong> is the kitchen manager who decides to cook the front-of-house tables first and get to the back tables later — no one at the back even knows they're waiting. Same kitchen, fundamentally different jobs.</p>
+  </aside>
+
+  <p>React 19 has two boundary components that both touch the same <em>Offscreen</em> fiber and the same lane system, yet they solve different problems. We will build the picture one layer at a time: first what Activity is, then how it defers work, then why hidden content survives, and finally a head-to-head with Suspense.</p>
+
+  <!-- 4 · BUILD IT UP -->
+  <h3>Two boundaries, two jobs</h3>
+
+  <p>Start with the one-line difference. <strong>Suspense</strong> waits for something that isn't ready <em>yet</em> — data, or a lazily-loaded chunk of code — and shows a fallback in the meantime. <strong>Activity</strong> deals with something that the user simply can't see <em>right now</em> — an off-screen tab, a hidden panel — and quietly puts off rendering it until there's spare time, without ever showing a fallback.</p>
+
+  <p>Here is the whole comparison in one table. Don't try to absorb every row yet; we'll earn each one below.</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Aspect</th><th>Suspense</th><th>Activity</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Purpose</strong></td><td>Handle async data / code loading; show fallback while waiting</td><td>Defer hidden-subtree rendering; SSR selective hydration</td></tr>
+      <tr><td><strong>Fiber tag</strong></td><td>13</td><td>31</td></tr>
+      <tr><td><strong>Introduced</strong></td><td>React 16.6</td><td>React 19</td></tr>
+      <tr><td><strong>Trigger</strong></td><td>Child throws a promise exception</td><td><code>mode="hidden"</code> prop → Offscreen child defers via OffscreenLane</td></tr>
+      <tr><td><strong>Control flow</strong></td><td>Exception-based (try/catch style)</td><td>Lane-based (bitwise checks)</td></tr>
+      <tr><td><strong>Visible UI</strong></td><td>Shows developer-supplied <code>fallback</code> while waiting</td><td>Defers hidden content silently; no fallback</td></tr>
+      <tr><td><strong>Works in</strong></td><td>Client + SSR (universal)</td><td>Client (Offscreen deferral) + SSR (adds selective hydration protocol)</td></tr>
+      <tr><td><strong>User-facing API</strong></td><td>Yes — <code>&lt;Suspense fallback={...}&gt;</code></td><td>Internal in React 19 (may be exposed later)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>What Activity is</h3>
+
+  <p>Activity is a fiber with <strong>tag 31</strong>. You give it a <code>mode</code> prop — either <code>"visible"</code> or <code>"hidden"</code> — and a subtree to wrap. A page might use several at once, one per tab or panel:</p>
+
+  <pre><code class="language-jsx">&lt;Parent&gt;
+  &lt;Activity mode="hidden"&gt;A&lt;/Activity&gt;   {/* Activity A — will be deferred */}
+  &lt;Activity mode="visible"&gt;B&lt;/Activity&gt;  {/* Activity B — hydrates first  */}
+  &lt;Activity mode="hidden"&gt;C&lt;/Activity&gt;   {/* Activity C — will be deferred */}
+&lt;/Parent&gt;</code></pre>
+
+  <p>Activity itself is barely more than a wrapper. When it mounts, it creates a single child: an <strong>Offscreen</strong> fiber (<strong>tag 22</strong>). The Offscreen child is where the real deferral logic lives. So when we talk about "how Activity defers," we are really talking about what its Offscreen child does.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// Activity's own code — simple wrapper
+if (null === current) {  // mount
+  if (isHydrating) {     // FALSE — skip entire hydration block
+    // ...
+  }
+  return mountActivityChildren(workInProgress, nextProps);
+}
+
+function mountActivityChildren(workInProgress, nextProps) {
+  nextProps = mountWorkInProgressOffscreenFiber(
+    { mode: nextProps.mode, children: nextProps.children },
+    workInProgress.mode
+  );
+  workInProgress.child = nextProps;
+  nextProps.return = workInProgress;
+  return nextProps;
+}</code></pre>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>An earlier misconception: "Activity is just a simple wrapper in client rendering." This is incorrect. While Activity's <em>own</em> code is minimal in client renders, the <strong>Offscreen child it creates</strong> runs the full <code>updateOffscreenComponent</code> which defers <code>mode="hidden"</code> content via OffscreenLane in any context — client or SSR. The deferral mechanism is Lane-based, not hydration-gated.</p>
+  </aside>
+
+  <h3>How Activity defers: lanes, not throws</h3>
+
+  <p>Suspense's trigger is dramatic: a child <em>throws</em>. Activity's trigger is quiet: it just checks a number. That number is a <strong>lane</strong> — a single bit in a 32-bit priority bitmask (you met lanes back in Module 3). One special lane matters here.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// Two lanes that matter most for this chapter:
+SyncLane      = 2;          // 0b...0010 (highest priority, regular updates)
+OffscreenLane = 536870912;  // 0b00100000000000000000000000000000 (lowest, deferred)
+
+// The gate used everywhere:
+function checkScheduledUpdateOrContext(current, renderLanes) {
+  if (0 !== (current.lanes &amp; renderLanes)) return true;
+  // Any overlapping bits → process this fiber
+  // No overlap         → skip (bailout)
+}
+
+// Example — Activity A is deferred:
+// Activity A.lanes = 536870912 (OffscreenLane)
+// renderLanes      = 2         (SyncLane)
+// 536870912 &amp; 2   = 0  → skip Activity A this pass</code></pre>
+
+  <p><code>OffscreenLane</code> is the <em>lowest</em> priority lane. A normal render runs with a higher-priority lane like <code>SyncLane</code> (2). Because the OffscreenLane bit is not set in that render's <code>renderLanes</code>, the bitwise <code>&amp;</code> comes out zero, and React skips the hidden content. That "skip" is the whole trick.</p>
+
+  <p>The Offscreen child makes the decision in <code>updateOffscreenComponent</code>. When <code>mode</code> is <code>"hidden"</code> there are three branches:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">function updateOffscreenComponent(current, workInProgress, renderLanes, nextProps) {
+  if ("hidden" === nextProps.mode) {
+    // ─── Branch 1: DidCapture — suspended while hidden ───
+    if (0 !== (workInProgress.flags &amp; 128)) {
+      return deferHiddenOffscreenComponent(...);  // re-defer with accumulated baseLanes
+    }
+
+    // ─── Branch 2: OffscreenLane IS in renderLanes — render hidden children now ───
+    if (0 !== (renderLanes &amp; 536870912)) {
+      workInProgress.memoizedState = { baseLanes: 0, cachePool: null };
+      // fall through to reconcileChildren …
+    }
+    // ─── Branch 3: OffscreenLane NOT in renderLanes — defer ───
+    else {
+      workInProgress.lanes = 536870912;          // schedule for OffscreenLane
+      return deferHiddenOffscreenComponent(...); // returns null — stop here
+    }
+  }
+  // visible mode — reconcile normally
+  reconcileChildren(current, workInProgress, nextChildren, renderLanes);
+  return workInProgress.child;
+}</code></pre>
+
+  <p>The common case is <strong>Branch 3</strong>. During a normal render the OffscreenLane bit isn't present, so Activity stamps <code>workInProgress.lanes = 536870912</code> on itself — a note that says "come back for me on the OffscreenLane" — and returns <code>null</code> to stop descending. Later, when the scheduler runs a low-priority pass that <em>does</em> include OffscreenLane, <strong>Branch 2</strong> fires and the hidden children finally render.</p>
+
+  <pre class="diagram">Step 1: Activity (tag 31) creates Offscreen child
+  Activity (tag 31)
+  └─ Offscreen (tag 22, mode="hidden")
+
+Step 2: Offscreen defers (OffscreenLane not in renderLanes)
+  Activity (tag 31)
+  └─ Offscreen (tag 22, lanes=536870912)
+     └─ (no children yet — deferred by Offscreen, not Activity!)
+
+Later — scheduler picks up OffscreenLane:
+  renderLanes = 536870912 → Branch 2 → reconcileChildren → Component A
+  commit phase: hideInstance → display: none</pre>
+
+  <p>Compare this to Suspense, whose resume trigger is a promise resolving at some unpredictable moment. Activity's resume is <em>predictable</em>: a scheduled, priority-ordered pass on the OffscreenLane. There is no promise, no <code>.then</code> listener — just the scheduler coming back when it has spare time.</p>
+
+  <details style="margin:14px 0">
+    <summary style="cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600">Show the full source — <code>deferHiddenOffscreenComponent</code></summary>
+    <p>Branches 1 and 3 both end in this helper. It records which lanes were deferred, sets up the contexts the hidden subtree will need later, and returns <code>null</code> so React stops descending — without deleting anything.</p>
+    <pre><code class="language-js">function deferHiddenOffscreenComponent(
+  current, workInProgress, nextBaseLanes, renderLanes, remainingChildLanes
+) {
+  // 1. Store deferral info
+  workInProgress.memoizedState = {
+    baseLanes: nextBaseLanes,    // which lanes were deferred
+    cachePool: peekCacheFromPool()
+  };
+
+  // 2. Set up contexts for hidden content
+  reuseHiddenContextOnStack(workInProgress);
+  pushOffscreenSuspenseHandler(workInProgress);
+
+  // 3. Store child lanes so parent doesn't bail out
+  workInProgress.childLanes = remainingChildLanes;
+
+  // 4. Return null — DON'T create children yet
+  return null;
+}</code></pre>
+  </details>
+
+  <h3>Hidden is not gone: state survives</h3>
+
+  <p>Here is the property that makes Activity worth having. When Activity hides a subtree, the component <strong>keeps its state</strong>. Switch a tab away and back, and its scroll position, its inputs, its fetched data are all still there. To see why, separate the three layers React is working with.</p>
+
+  <pre class="diagram">┌─────────────────────────────────────────────────────────────┐
+│ LAYER 1: React Fiber Tree (In Memory)                       │
+│   • Component instances and their relationships             │
+│   • All React state (useState hooks, this.state)           │
+│   • Effect hooks and their cleanup functions               │
+│                                                             │
+│   Status when hidden: FULLY PRESERVED                       │
+│   Why: createWorkInProgress copies child + memoizedState   │
+└─────────────────────────────────────────────────────────────┘
+                           ↓ Fiber → DOM mapping
+┌─────────────────────────────────────────────────────────────┐
+│ LAYER 2: DOM Nodes (In Document)                            │
+│   • Actual HTML elements (&lt;div&gt;, &lt;button&gt;, etc.)           │
+│   • Event listeners attached to elements                   │
+│   • Stored in: fiber.stateNode = &lt;div&gt;                     │
+│                                                             │
+│   Status when hidden: STILL IN DOCUMENT                     │
+│   Why: hideInstance() only sets CSS; never calls            │
+│        element.remove() or parentNode.removeChild()         │
+└─────────────────────────────────────────────────────────────┘
+                           ↓ CSS styling
+┌─────────────────────────────────────────────────────────────┐
+│ LAYER 3: Visual Display (CSS)                               │
+│   • element.style.display property                         │
+│                                                             │
+│   Status when hidden:  display: "none"                      │
+│   Status when visible: display: "" (browser default)        │
+│                                                             │
+│   THIS IS THE ONLY LAYER ACTIVITY MODIFIES                  │
+└─────────────────────────────────────────────────────────────┘</pre>
+
+  <p>Activity touches only <strong>Layer 3</strong>. Hiding a node is one CSS property change in the commit phase — nothing is unmounted, nothing is removed from the document:</p>
+
+  <p class="src-label">The real code — hideInstance and unhideInstance</p>
+  <pre><code class="language-js">function hideInstance(instance) {
+  instance = instance.style;
+  "function" === typeof instance.setProperty
+    ? instance.setProperty("display", "none", "important")
+    : (instance.display = "none");
+}
+
+function unhideInstance(instance, props) {
+  props = props[STYLE];
+  props =
+    void 0 !== props &amp;&amp; null !== props &amp;&amp; props.hasOwnProperty("display")
+      ? props.display
+      : null;
+  instance.style.display =
+    null == props || "boolean" === typeof props ? "" : ("" + props).trim();
+}
+
+function hideTextInstance(textInstance)           { textInstance.nodeValue = ""; }
+function unhideTextInstance(textInstance, text)   { textInstance.nodeValue = text; }</code></pre>
+
+  <p>And <strong>Layer 1</strong> is preserved because of one line in <code>createWorkInProgress</code>: the child pointer is copied across <em>before</em> Offscreen even decides whether to descend. So when <code>updateOffscreenComponent</code> returns <code>null</code>, the children are already attached — they were never thrown away.</p>
+
+  <p class="src-label">The real code — createWorkInProgress</p>
+  <pre><code class="language-js">function createWorkInProgress(current, pendingProps) {
+  var workInProgress = current.alternate;
+  // … create or reuse workInProgress fiber …
+
+  // KEY LINE — children already copied before Offscreen decides anything:
+  workInProgress.child         = current.child;
+  workInProgress.memoizedProps = current.memoizedProps;
+  workInProgress.memoizedState = current.memoizedState;
+  // … copies all fiber properties …
+
+  return workInProgress;
+}</code></pre>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p><strong>Bailout ≠ Remove.</strong> Returning <code>null</code> from <code>updateOffscreenComponent</code> means "skip reconciling children this pass" — it does not delete the child fibers or their hook state. <strong>Hiding ≠ Unmounting.</strong> DOM nodes receive <code>display: none</code> via CSS, not <code>element.remove()</code>. React touches only the CSS layer.</p>
+  </aside>
+
+  <p>Tabs are the textbook use. Each tab is an Activity whose <code>mode</code> follows whether it is the active one:</p>
+
+  <pre><code class="language-jsx">&lt;Activity mode={activeTab === 'home' ? 'visible' : 'hidden'}&gt;
+  &lt;HomeTab /&gt;   {/* state: { items: [...], scrollPosition: 500 } */}
+&lt;/Activity&gt;
+
+&lt;Activity mode={activeTab === 'profile' ? 'visible' : 'hidden'}&gt;
+  &lt;ProfileTab /&gt;
+&lt;/Activity&gt;</code></pre>
+
+  <pre class="diagram">1. Initial: activeTab = 'home'
+   HomeTab    — Fiber ✓  DOM ✓  display: ""     state: { scrollPosition: 500 }
+   ProfileTab — Fiber ✓  DOM ✓  display: "none" state: { user: {...} }
+
+2. User clicks Profile: activeTab = 'profile'
+   HomeTab    — Fiber ✓  DOM ✓  display: "none" state: { scrollPosition: 500 } ← preserved!
+   ProfileTab — Fiber ✓  DOM ✓  display: ""     state: { user: {...} }         ← preserved!
+   (only the CSS layer changed — nothing was destroyed)
+
+3. User clicks Home again: activeTab = 'home'
+   HomeTab — scrollPosition still 500!  Instant restoration, just a CSS toggle</pre>
+
+  <p>This is exactly what plain conditional rendering cannot give you. <code>{show &amp;&amp; &lt;Component /&gt;}</code> removes the component from the tree when <code>show</code> is false — its state is gone, and showing it again re-mounts from scratch:</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Aspect</th><th>Activity (<code>mode="hidden"</code>)</th><th>Conditional (<code>{show &amp;&amp; &lt;Component /&gt;}</code>)</th></tr></thead>
+    <tbody>
+      <tr><td>Fiber tree</td><td>Stays in tree</td><td>Removed from tree</td></tr>
+      <tr><td>Component state</td><td>Preserved in memory</td><td>Destroyed, reset on re-mount</td></tr>
+      <tr><td>DOM nodes</td><td>Stay in document</td><td>Removed from document</td></tr>
+      <tr><td>Scroll position</td><td>Preserved</td><td>Lost (scroll resets)</td></tr>
+      <tr><td>Restoration speed</td><td>Instant (just CSS)</td><td>Slow (re-mount + re-fetch)</td></tr>
+      <tr><td>Memory usage</td><td>Higher (keeps everything)</td><td>Lower (frees memory)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Activity vs Suspense, side by side</h3>
+
+  <p>Now the contrast can be stated precisely. Suspense is driven by an <em>exception</em>: a child throws a promise, React catches it at the boundary, flips a flag, and swaps in the fallback. Activity is driven by a <em>lane</em>: a bitwise check decides whether the hidden subtree runs this pass. Same Offscreen plumbing underneath; completely different control flow on top.</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p><strong>Suspense</strong> is <em>temporal</em>: it deals with time — "I don't have the data <em>yet</em>." It is <strong>reactive</strong>: it tries to render and handles the failure gracefully by falling back. <strong>Activity</strong> is <em>spatial</em>: it deals with screen location — "this content is off-screen <em>right now</em>." It is <strong>proactive</strong>: it decides upfront what to defer, based on visibility.</p>
+  </aside>
+
+  <p>Look at what each boundary leaves in the fiber tree. A suspended Suspense holds two children — the hidden primary content <em>and</em> a visible fallback Fragment. A hidden Activity holds just a shallow Offscreen with nothing rendered under it yet:</p>
+
+  <pre class="diagram">Suspense (suspended):              Activity (hidden, SSR):
+─────────────────────              ─────────────────────
+Suspense (tag 13)                  Activity (tag 31)
+├─ Offscreen (mode="hidden")       └─ Offscreen (shallow, no children yet)
+│  └─ [children — not rendered]
+└─ Fragment (fallback)
+   └─ LoadingSpinner
+
+Suspense returns: Fallback Fragment    Activity returns: null</pre>
+
+  <p>That difference in the return value is the mechanism in miniature. Suspense returns the fallback Fragment so React renders the loading UI next. Activity returns <code>null</code> so React skips the subtree entirely — there is nothing to show, and that's the point.</p>
+
+  <p>Despite the differences, the two share a surprising amount of machinery:</p>
+
+  <pre class="diagram">Both components:
+  │
+  ├─► Create Offscreen wrapper (tag 22)
+  │
+  ├─► Use bailoutOffscreenComponent()  (returns .sibling or null)
+  │
+  ├─► Support mode="hidden" and mode="visible" on Offscreen
+  │
+  ├─► Can return null (but for different reasons)
+  │
+  └─► Integrate with the lane system for scheduling</pre>
+
+  <p>The full head-to-head, for reference once the mechanisms have clicked:</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Characteristic</th><th>Suspense</th><th>Activity</th></tr></thead>
+    <tbody>
+      <tr><td>Stance</td><td>Reactive — responds to runtime exceptions</td><td>Proactive — decides upfront what to defer</td></tr>
+      <tr><td>Initiated by</td><td>Developer wraps components that might suspend</td><td>React determines priority based on visibility</td></tr>
+      <tr><td>Style</td><td>Optimistic — tries to render, handles failures</td><td>Planned — knows in advance what to skip</td></tr>
+      <tr><td>Dimension</td><td>Temporal ("waiting for async operations")</td><td>Spatial ("visible vs off-screen")</td></tr>
+      <tr><td>Works everywhere</td><td>Yes — client + SSR</td><td>Deferral yes; selective hydration SSR only</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <pre class="diagram">Suspense: "What happens when we DON'T have data yet?"
+          → Show fallback, wait for promise, then render
+          → REACTIVE to async conditions
+
+Activity: "What should we render FIRST during hydration?"
+          → Render visible content, defer hidden content
+          → PROACTIVE scheduling decision
+
+Shared philosophical core:
+  "Suspense defers SHOWING content until it is ready.
+   Activity keeps content MOUNTED but HIDDEN with state preserved."</pre>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p>Both components use Offscreen (tag 22) as their visibility layer, both call <code>bailoutOffscreenComponent</code>, and both integrate with the lane system. The difference is in <em>why</em> the content is deferred: Suspense defers because the data is not yet available; Activity defers because the user cannot see it right now. The mechanism overlaps; the semantics do not.</p>
+  </aside>
+
+  <!-- 7 · RECAP -->
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>Activity (tag 31) wraps an Offscreen child (tag 22); <code>mode="hidden"</code> defers that child to the low-priority <strong>OffscreenLane</strong>, so a normal render skips it via a bitwise lane check.</li>
+      <li>Hiding only changes CSS (<code>hideInstance</code> sets <code>display:none</code>); the fiber tree and DOM stay intact, so component state is fully preserved across hide/show.</li>
+      <li>Suspense is exception-based and reactive (waits for data, shows a fallback); Activity is lane-based and proactive (defers off-screen content, no fallback). Same Offscreen plumbing, different semantics.</li>
+    </ul>
+  </aside>
+
+  <!-- 8 · TRY IT -->
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>A hidden Activity's Offscreen child has <code>lanes = 536870912</code> (OffscreenLane). A normal render runs with <code>renderLanes = 2</code> (SyncLane). Compute <code>536870912 &amp; 2</code> and say which of the three branches of <code>updateOffscreenComponent</code> fires, and what gets returned.</li>
+      <li>A tab built with Activity holds <code>state: { scrollPosition: 500 }</code>. The user switches to another tab and back. Is the scroll position still 500? Name the one layer React changed when it hid the tab, and the function that did it.</li>
+      <li>Spot the wrong reasoning: "Suspense and Activity are basically the same — both wrap an Offscreen and both can return <code>null</code>, so Activity is just Suspense without a fallback." Why is this wrong?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p><strong>1.</strong> <code>536870912 &amp; 2 = 0</code> — the OffscreenLane bit and the SyncLane bit don't overlap. With <code>mode="hidden"</code> and no overlap, <strong>Branch 3</strong> fires: React sets <code>workInProgress.lanes = 536870912</code> and calls <code>deferHiddenOffscreenComponent(...)</code>, which returns <code>null</code> — so it stops descending and renders nothing under the Activity this pass. The subtree will render later when a pass includes OffscreenLane (Branch 2).</p>
+      <p><strong>2.</strong> Yes — still 500. Activity changes only the <strong>CSS / visual display</strong> layer; the function is <code>hideInstance</code>, which calls <code>instance.style.setProperty("display", "none", "important")</code>. The fiber tree (with the hook state) and the actual DOM nodes are untouched, so showing the tab again is an instant CSS toggle with the state intact.</p>
+      <p><strong>3.</strong> The shared Offscreen plumbing is real, but the semantics differ. Suspense is <strong>exception-based</strong>: a child <em>throws a promise</em>, React reacts at the boundary and returns the visible <strong>fallback Fragment</strong> so the user sees a loading state. Activity is <strong>lane-based</strong>: a <code>mode="hidden"</code> prop sends the Offscreen child to the OffscreenLane, and it returns <code>null</code> to skip the subtree with <strong>no fallback at all</strong>. Suspense defers because data isn't ready (temporal, reactive); Activity defers because content is off-screen (spatial, proactive). They are not the same tool with one feature removed.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="7-2.html"><span class="dir">← Previous</span><span class="ttl">7.2 Error boundaries: what they catch</span></a><a class="next" href="8-1.html"><span class="dir">Next →</span><span class="ttl">8.1 SSR and hydration basics</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

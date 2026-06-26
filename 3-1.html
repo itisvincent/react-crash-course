@@ -1,0 +1,423 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>3.1 Why priority exists — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html" class="active"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 3 · Priority (Lanes) · 3.1</div>
+<div class="part-banner">Module 3 · Priority (Lanes)</div>
+<section class="module" id="l-3-1">
+  <h2 class="ch-title"><span class="ch-num">3.1</span> Why priority exists</h2>
+
+  <p>Type into a search box that filters ten thousand results, and every keystroke could kick off an enormous re-render. Yet the letters still appear the instant you press them. This lesson answers the question hiding behind that: when one user action causes both a tiny urgent update and a huge slow one, how does React keep the urgent one from waiting behind the slow one?</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>Explain why React treats some updates as more urgent than others.</li>
+      <li>Describe what goes wrong when every update is rendered together in one pass.</li>
+      <li>Point to the everyday moment — a keystroke beating a background list re-render — that priority is built for.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> in Module 2 you watched React do one full pass of work — <code>beginWork</code> walking down, <code>completeWork</code> walking back up, then a single commit to the screen. Here we ask what happens when two passes of work want to run and only one can go first.</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>A hospital emergency room does not treat patients in arrival order. A <strong>triage nurse</strong> reads each new patient and stamps their chart — <em>critical, urgent, routine</em> — so a heart attack jumps ahead of a sprained ankle that walked in five minutes earlier. React does the same with updates. A keystroke gets stamped <em>urgent</em> and jumps the queue; a big background re-list gets stamped <em>can wait</em>. Without that stamp, everyone is treated in the order they arrived — and the heart attack waits behind the ankle.</p>
+  </aside>
+
+  <h3>Some updates can wait, some cannot</h3>
+
+  <p>Press a key in a search box and two separate things need to happen.</p>
+
+  <p>First, the letter you typed must appear in the <code>&lt;input&gt;</code> right away. That instant feedback is the whole point — it is how you know the keystroke registered.</p>
+
+  <p>Second, the results list must re-filter to match what you typed. But this can lag a fraction of a second behind. Nobody reads a ten-thousand-row list in the gap between two keystrokes.</p>
+
+  <p>Both updates were caused by the <em>same</em> keypress. Yet one is urgent and one is not. A render engine that treats them as equally important is in trouble — and as of Module 2, that is exactly the engine we have.</p>
+
+  <h3>What goes wrong when every update is equal</h3>
+
+  <p>Picture a search app: a typing <code>&lt;input&gt;</code> at the top and a list of 10,000 results below it.</p>
+
+  <p>Up to now, React does <strong>one pass</strong> over the whole tree — top to bottom — and then commits once. It has no way to say "render this part now, leave that part for later." Everything in the tree is rendered together or not at all.</p>
+
+  <p>So a single keystroke drags React into re-rendering the input <em>and</em> all 10,000 results in the same pass:</p>
+
+  <pre class="diagram">WITHOUT Lanes (Scheduler only):
+
+T=0ms   User types 'r'
+T=1ms   Scheduler: "start rendering"
+T=2ms   React: no lane info → must render EVERYTHING
+        ├─ Render &lt;input&gt;         (1 ms)
+        └─ Render 10,000 results  (49 ms) ← BLOCKS UI
+T=51ms  Commit — user finally sees 'r'
+        User wanted to type 'e' but had to wait 50 ms!</pre>
+
+  <p>The input itself renders in about a millisecond. The 10,000 results take roughly 49. Because they share one pass, the commit cannot happen until <em>all</em> of it finishes — so your single letter does not reach the screen until 51&nbsp;ms in. For 50&nbsp;ms the page is frozen, and the next letter you wanted to type just sits there.</p>
+
+  <p>The trap is subtle: the problem is not that the results are slow. The problem is that React has <strong>no way to tell the slow work apart from the urgent work</strong>, so it cannot skip ahead.</p>
+
+  <h3>The fix: stamp each update with a priority</h3>
+
+  <p>Give every update a label that says how urgent it is. React calls that label a <strong>lane</strong>. For this lesson, treat a lane simply as a priority tag attached to an update — the next lesson shows how React actually stores it.</p>
+
+  <p>In the search app, you tell React that the input update is urgent and the results update can wait:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">function SearchApp() {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+
+  function handleInput(e) {
+    setQuery(e.target.value);                   // Lane: SyncLane (0b1)
+    startTransition(() =&gt; {
+      setResults(expensiveFilter(e.target.value)); // Lane: TransitionLane1 (0b1000000)
+    });
+  }
+
+  return (
+    &lt;&gt;
+      &lt;input value={query} onChange={handleInput} /&gt;
+      {results.map(item =&gt; &lt;ResultItem key={item} item={item} /&gt;)}
+    &lt;/&gt;
+  );
+}</code></pre>
+
+  <p><code>setQuery</code> runs the normal way, so it gets the urgent lane (<code>SyncLane</code>). The <code>setResults</code> call is wrapped in <code>startTransition</code>, which marks it as low priority (a <code>TransitionLane</code>). Same event, two different lanes.</p>
+
+  <p>Now React can do the urgent work in its own pass and leave the slow work for a later one. (The <code>0b1</code> and <code>0b1000000</code> next to each lane are just those tags written as numbers — how the numbers are built is the whole of the next lesson, so don't worry about them yet.)</p>
+
+  <pre class="diagram">WITH Lanes:
+
+T=0ms   User types 'r'
+T=1ms   getNextLanes() → 0b1 (SyncLane — highest priority)
+T=2ms   Render Pass 1 (renderLanes = 0b1):
+        ├─ Render &lt;input&gt;                  (1 ms)
+        └─ SKIP all &lt;ResultItem&gt;s          (lane check fails)
+T=3ms   Commit — user sees 'r' and can type next character ✓
+T=10ms  Render Pass 2 (renderLanes = 0b1000000):
+        └─ Render 10,000 results (slow but input already updated)
+T=500ms Commit results ✓</pre>
+
+  <p>The keystroke now commits at 3&nbsp;ms instead of 51. The 10,000 results still render — they are exactly as slow as before — but in a <em>separate</em> pass that runs afterward, without holding your typing hostage.</p>
+
+  <h3>Priority comes from where you are, not what you change</h3>
+
+  <p>Here is the part that surprises people. The lane is <strong>not</strong> decided by the value you pass, and not by which component called <code>setState</code>. It is decided by <em>where</em> the <code>setState</code> runs — React's execution context at that moment.</p>
+
+  <p>The same <code>setQuery(value)</code> line gets the urgent lane when it runs inside a click or keydown handler, and a low lane when it runs inside <code>startTransition</code>. The line is identical; the surroundings decide the priority.</p>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p>Lanes are determined by <strong>React's execution context</strong> at the moment <code>setState</code> is called — not by time, not by the component, not by the update value. The same <code>setState</code> call gets a different lane depending on whether it is inside a click handler, a <code>startTransition</code>, or a <code>setTimeout</code>.</p>
+  </aside>
+
+  <p class="src-label">The real code</p>
+  <p>When React has no priority labels to work with, it has no choice but to render the whole tree — there is no lane to check, so nothing can be skipped:</p>
+
+  <pre><code class="language-js">// Hypothetical — no lane info available
+function performConcurrentWorkOnRoot(root) {
+  renderRootConcurrent(root, AllLanes);  // must render EVERYTHING
+
+  // beginWork(&lt;input&gt;)       → render (1 ms)
+  // beginWork(&lt;ResultItem 0&gt;) → can't skip — no lane to check!
+  // beginWork(&lt;ResultItem 1&gt;) → render...
+  // ... 10,000 items, 50 ms of blocking
+}</code></pre>
+
+  <p>The real engine avoids this by stamping a lane onto every update the moment it is created, inside <code>dispatchSetState</code>. Notice that the priority is read from the current context (<code>requestUpdateLane</code>) and then stored right inside the update object.</p>
+
+  <details>
+    <summary>Show the full source — where the lane gets stamped on</summary>
+    <pre><code class="language-js">function dispatchSetState(fiber, queue, action) {
+  // React checks the current execution context to pick a lane
+  const lane = requestUpdateLane(fiber);
+  // e.g.: startTransition()   → TransitionLane1
+  //       click / keydown     → SyncLane
+  //       scroll / mousemove  → InputContinuousLane
+  //       flushSync()         → SyncLane
+
+  const update = {
+    lane,           // priority stored IN the update object
+    action,
+    hasEagerState: false,
+    eagerState: null,
+    next: null,
+  };
+
+  const root = enqueueConcurrentHookUpdate(fiber, queue, update, lane);
+  if (root !== null) {
+    scheduleUpdateOnFiber(root, fiber, lane);
+  }
+}</code></pre>
+  </details>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>Priority labels are about <em>order</em>, not <em>speed</em>. Wrapping the results update in <code>startTransition</code> does not make filtering 10,000 items any faster — that work takes exactly as long as before. What changes is that the urgent keystroke is allowed to render first, so the slow work no longer blocks it. Without lanes, React has no mechanism to tell urgent work apart from slow work inside the same render tree, so it renders everything at once.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>A single user action can spawn updates of different urgency: the keystroke that must show now, and the background re-render that can wait.</li>
+      <li>With no priority signal, React renders the whole tree in one pass and cannot skip the slow part — so a 49&nbsp;ms list freezes a 1&nbsp;ms keystroke.</li>
+      <li>The fix is to stamp each update with a priority called a <strong>lane</strong>, chosen by the execution context where <code>setState</code> runs — urgent in an event handler, low inside <code>startTransition</code>.</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>In the search app, which of the two updates needs the urgent lane and which can wait — and why?</li>
+      <li>A teammate says: "Wrapping the filter in <code>startTransition</code> makes filtering 10,000 items faster." Spot the wrong reasoning.</li>
+      <li>The exact same <code>setQuery(value)</code> line appears once directly inside an <code>onChange</code> handler and once inside a <code>startTransition</code>. Predict the lane each one gets.</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <ol>
+        <li><strong>The input update needs the urgent lane; the results update can wait.</strong> The typed letter must appear immediately because that instant feedback is how the user knows the keystroke registered. The 10,000-row results list can lag a fraction of a second — nobody reads it between keystrokes — so it gets the low (transition) lane.</li>
+        <li><strong>The reasoning confuses order with speed.</strong> <code>startTransition</code> does not make the work faster; the same 10,000 items still render and take the same ~49&nbsp;ms. What it changes is priority: the update is marked low, so the urgent keystroke renders first and the slow work runs afterward in its own pass. Responsiveness improves; the filtering itself is not sped up.</li>
+        <li><strong>Inside <code>onChange</code> → the urgent <code>SyncLane</code></strong> (a click/keydown/input is a discrete event). <strong>Inside <code>startTransition</code> → a low <code>TransitionLane</code>.</strong> The line of code is identical; the surrounding execution context decides the lane.</li>
+      </ol>
+    </details>
+  </aside>
+</section>
+<nav class="pager"><a class="prev" href="2-4.html"><span class="dir">← Previous</span><span class="ttl">2.4 Bailout: when React skips a component</span></a><a class="next" href="3-2.html"><span class="dir">Next →</span><span class="ttl">3.2 Lanes: priority as bits in a number</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

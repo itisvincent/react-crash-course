@@ -1,0 +1,658 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>5.3 Effects: when useEffect actually fires — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html" class="active"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 5 · A Full Update, End to End · 5.3</div>
+<div class="part-banner">Module 5 · A Full Update, End to End</div>
+<section class="module" id="l-5-3">
+  <h2 class="ch-title"><span class="ch-num">5.3</span> Effects: when useEffect actually fires</h2>
+
+  <p>You write <code>useEffect(() =&gt; { /* do something */ })</code> and expect "this runs after my component renders." But <em>when</em> exactly? Not during render. Not even the instant the screen updates. There is one precise moment — after the browser has painted the new pixels — and a sibling hook, <code>useLayoutEffect</code>, that fires <em>earlier</em>, before paint. Knowing exactly when each one runs is what separates "my effect re-ran when I didn't expect" and "my UI flickers" from code you can reason about.</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>You can say exactly when a <code>useEffect</code> callback runs (asynchronously, <em>after</em> paint) versus a <code>useLayoutEffect</code> callback (synchronously, <em>during</em> commit, before paint).</li>
+      <li>You can explain how React decides to run or skip an effect on re-render using a single bit — <code>HasEffect</code> — set during render and read during commit.</li>
+      <li>You can read <code>flushPassiveEffects</code> and trace where passive effects actually fire.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> in <em>2.2 Render vs Commit</em> you saw that render builds a tree in memory and commit applies it to the DOM. In <em>5.1 setState to render</em> and <em>5.2 Batching</em> you saw how an update becomes a single scheduled render. This lesson picks up at the end of that render: the commit phase, and the work that happens just after it.</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>React runs two completely different kinds of effects — and the difference is not cosmetic. <code>useLayoutEffect</code> is like a surgeon finishing stitches <em>before</em> the patient wakes up: the browser cannot paint until it is done. <code>useEffect</code> is like post-op physical therapy scheduled for <em>after</em> the patient is already home. Both are necessary; mixing them up causes either visual flicker or frozen UIs.</p>
+  </aside>
+
+  <h3>Render collects effects — it never runs them</h3>
+
+  <p>Here is the first surprise. When your component function runs during the render phase, a <code>useEffect</code> call does <strong>not</strong> call your function. It just <em>records</em> it. The function you passed is stored away as data, to be called later.</p>
+
+  <p>So render does two small things per effect: it builds an <em>effect object</em> that holds your function, and it marks the fiber with a flag so the commit phase knows "there is effect work here."</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">function mountEffect(create, deps) {
+  return mountEffectImpl(
+    PassiveEffect | PassiveStaticEffect,  // flag for useEffect
+    HookPassive,                          // scheduled post-paint
+    create,
+    deps,
+  );
+}
+
+function mountLayoutEffect(create, deps) {
+  return mountEffectImpl(
+    UpdateEffect,   // flag for useLayoutEffect
+    HookLayout,     // runs during commit
+    create,
+    deps,
+  );
+}
+
+function mountEffectImpl(fiberFlags, hookFlags, create, deps) {
+  const hook = mountWorkInProgressHook();
+  const nextDeps = deps === undefined ? null : deps;
+
+  // Mark the fiber so the commit phase knows there is work here
+  currentlyRenderingFiber.flags |= fiberFlags;  // PassiveEffect or UpdateEffect
+
+  // Build the effect object and append it to the circular list
+  hook.memoizedState = pushEffect(
+    HookHasEffect | hookFlags,
+    create,    // &lt;-- the effect function, NOT called yet!
+    undefined,
+    nextDeps,
+  );
+}</code></pre>
+
+  <p>Read the comment on the <code>create</code> argument: <em>NOT called yet</em>. That one line is the whole idea. The two hooks differ only in which flags they pass — <code>useEffect</code> is "passive," <code>useLayoutEffect</code> is "layout" — and those flags decide <em>when</em> the stored function gets called.</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Hook</th><th>Fiber flag</th><th>Hook flag</th><th>When executed</th></tr></thead>
+    <tbody>
+      <tr><td><code>useEffect</code></td><td><code>PassiveEffect</code></td><td><code>HookPassive</code></td><td>Scheduled post-paint (asynchronous)</td></tr>
+      <tr><td><code>useLayoutEffect</code></td><td><code>UpdateEffect</code></td><td><code>HookLayout</code></td><td>Layout subphase of commit (synchronous)</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <h3>Two kinds of effect, two moments</h3>
+
+  <p>A React update moves through three stages. Effects are <em>collected</em> in the first, and <em>run</em> in the last two — at two different times.</p>
+
+  <pre class="diagram">┌────────────────────────────────────────────────────────────┐
+│ 1. RENDER PHASE (Interruptible, in memory)                 │
+│    - Call component functions                               │
+│    - Collect effect objects (don't execute!)                │
+│    - Build fiber tree                                       │
+│    Duration: Variable (can be interrupted)                  │
+└────────────────┬───────────────────────────────────────────┘
+                 │
+                 ▼
+┌────────────────────────────────────────────────────────────┐
+│ 2. COMMIT PHASE (Synchronous, blocks main thread)          │
+│    Phase 2a: Before Mutation                                │
+│      - Read current DOM state                               │
+│    Phase 2b: Mutation                                       │
+│      - Update DOM (all changes applied)                     │
+│    Phase 2c: Layout                                         │
+│      ★ RUN useLayoutEffect (SYNCHRONOUSLY)                  │
+│      - Can read new DOM layout                              │
+│      - BLOCKS browser paint                                 │
+│    Duration: Fast but synchronous (blocks everything)       │
+└────────────────┬───────────────────────────────────────────┘
+                 │
+                 ▼
+         BROWSER PAINT
+         User sees new UI
+                 │
+                 ▼
+┌────────────────────────────────────────────────────────────┐
+│ 3. POST-PAINT (Asynchronous, scheduled)                    │
+│    ★ RUN useEffect (ASYNCHRONOUSLY)                         │
+│      - Scheduled via scheduler                              │
+│      - Does NOT block paint                                 │
+│      - User already sees updated UI                         │
+│    Duration: Variable (deferred, non-blocking)              │
+└────────────────────────────────────────────────────────────┘</pre>
+
+  <p>The dividing line is <strong>browser paint</strong>. A <code>useLayoutEffect</code> runs inside the commit, <em>before</em> paint — so it can measure or fix the DOM and the user never sees an in-between frame. A <code>useEffect</code> runs <em>after</em> paint, off to the side, so it can never block the user from seeing the new screen.</p>
+
+  <p>Same two hooks, drawn on a timeline:</p>
+
+  <pre class="diagram">useLayoutEffect Timeline:
+┌─────────────────┬──────────────┬──────────┬─────────────────┐
+│ Render Phase    │ Commit Phase │ BLOCKED  │ Paint           │
+│ (Build tree)    │ (Update DOM) │ HERE! !! │ (User sees UI)  │
+└─────────────────┴──────────────┴──────────┴─────────────────┘
+                                   ↑
+                          useLayoutEffect runs here
+                          Blocks paint!
+
+useEffect Timeline:
+┌─────────────────┬──────────────┬──────────┬─────────────────┐
+│ Render Phase    │ Commit Phase │ Paint    │ Effect Runs     │
+│ (Build tree)    │ (Update DOM) │ (UI!)    │ (After paint)   │
+└─────────────────┴──────────────┴──────────┴─────────────────┘
+                                                ↑
+                                       useEffect runs here
+                                       Does NOT block paint!</pre>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p><code>useLayoutEffect</code> is the exception, not the rule. Default to <code>useEffect</code>. Only reach for <code>useLayoutEffect</code> when you need to read or mutate the DOM before the browser gets a chance to paint — and never do expensive work inside it, because it blocks the user from seeing anything.</p>
+  </aside>
+
+  <h3>Passive effects are <em>scheduled</em> at commit time, not run</h3>
+
+  <p>Now the part that names this lesson. Inside the commit, layout effects fire right away. Passive effects (<code>useEffect</code>) do not — React only <em>schedules a callback</em> to run them later, then lets the commit finish so the browser can paint.</p>
+
+  <p>Watch the two halves in <code>commitRootImpl</code>: layout effects called directly, passive effects handed to <code>scheduleCallback</code>.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// ReactFiberWorkLoop.js — inside commitRootImpl
+function commitRootImpl(root, recoverableErrors, transitions) {
+  // ... DOM mutations (Phase 2b) ...
+
+  root.current = finishedWork;  // swap current/workInProgress trees
+
+  // Phase 2c: layout effects run SYNCHRONOUSLY (blocks paint)
+  commitLayoutEffects(finishedWork, root, lanes);
+
+  // Schedule passive effects AFTER commit completes (async, post-paint)
+  if (
+    (finishedWork.subtreeFlags &amp; PassiveMask) !== NoFlags ||
+    (finishedWork.flags &amp; PassiveMask) !== NoFlags
+  ) {
+    if (!rootDoesHavePassiveEffects) {
+      rootDoesHavePassiveEffects = true;
+      scheduleCallback(NormalSchedulerPriority, () =&gt; {
+        flushPassiveEffects();  // useEffect runs inside this callback
+        return null;
+      });
+    }
+  }
+  // commit phase ends — browser can now paint
+}
+
+function flushPassiveEffects() {
+  if (rootWithPendingPassiveEffects !== null) {
+    const root = rootWithPendingPassiveEffects;
+    commitPassiveUnmountEffects(root.current);  // run all cleanups first
+    commitPassiveMountEffects(root, root.current);  // then run all effects
+    return true;
+  }
+  return false;
+}</code></pre>
+
+  <p>Two details worth pausing on. First, the <code>if (!rootDoesHavePassiveEffects)</code> guard means React schedules <strong>one</strong> flush per commit, no matter how many <code>useEffect</code> hooks the tree has. Second, look at the order inside <code>flushPassiveEffects</code>: <strong>cleanups first, then the new effects.</strong> Every cleanup from the previous render runs before any fresh effect runs.</p>
+
+  <p>Put it all on a clock and the firing order falls out:</p>
+
+  <pre class="diagram">T=0ms   RENDER PHASE
+        - Component runs; effects stored in fiber.updateQueue.lastEffect
+        - Fiber marked with PassiveEffect flag
+        - NO effects executed yet
+
+T=5ms   COMMIT PHASE begins
+          Phase 2a: commitBeforeMutationEffects  (read old DOM)
+          Phase 2b: commitMutationEffects        (DOM updated)
+          root.current = finishedWork            (tree swap)
+          Phase 2c: commitLayoutEffects
+            useLayoutEffect callback called SYNCHRONOUSLY
+            console.log('useLayoutEffect 1')     &lt;-- EXECUTED
+            (main thread blocked, browser cannot paint)
+          scheduleCallback(NormalPriority, flushPassiveEffects)
+
+T=7ms   COMMIT PHASE COMPLETE — main thread released
+
+T=8ms   BROWSER PAINT — user sees updated UI
+
+T=10ms  SCHEDULER fires flushPassiveEffects()
+          commitPassiveUnmountEffects  (cleanups from previous render)
+          commitPassiveMountEffects
+            console.log('useEffect 1')           &lt;-- EXECUTED
+            console.log('useEffect 2')           &lt;-- EXECUTED
+
+// Output order:
+// useLayoutEffect 1  (T=5ms, during commit, before paint)
+// useEffect 1        (T=10ms, after paint)
+// useEffect 2        (T=10ms, after paint)</pre>
+
+  <h4>Why passive effects always run at Normal priority</h4>
+
+  <p>Notice the priority on that scheduled callback: <code>NormalSchedulerPriority</code>. Passive effects are <em>always</em> scheduled at Normal — even when the render that produced them was high-priority, such as a <code>SyncLane</code> click. This keeps effects from starving more urgent interactive work that arrives right after the commit.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// ReactFiberWorkLoop.js
+scheduleCallback(NormalSchedulerPriority, () =&gt; {
+  flushPassiveEffects();
+});
+// Passive effects always run at Normal priority regardless of the
+// triggering render's lane — they cannot block urgent updates.</code></pre>
+
+  <p>The practical consequence: a <code>useEffect</code> triggered by a high-priority click will still let the browser handle the next frame before running. A <code>useLayoutEffect</code> triggered by the same click will block that frame.</p>
+
+  <h3>The <code>HasEffect</code> bit: deps are compared once, in render</h3>
+
+  <p>So an effect is collected during render and fired later. But on a <em>re-render</em>, how does React decide whether to fire it again? You wrote a dependency array, like <code>[userId]</code>. Something has to compare the old deps to the new deps and reach a yes/no decision.</p>
+
+  <p>That comparison happens <strong>exactly once</strong> — during render — and the answer is recorded as a single bit on the effect's <code>tag</code> field. Commit later reads that one bit and never looks at the deps array at all.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// Effect tag bit flags
+var NoFlags$1 = 0;
+var HasEffect = 1;   // ← "should fire this time" bit
+var Insertion = 2;
+var Layout    = 4;
+var Passive$1 = 8;</code></pre>
+
+  <p>On a re-render, <code>updateEffectImpl</code> runs for each effect. It compares this render's deps to the previous render's deps with <code>areHookInputsEqual</code>. If they are equal, it pushes the effect <em>without</em> <code>HasEffect</code>. If they changed, it sets <code>HasEffect</code>.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// updateEffectImpl — called on every re-render for each useEffect
+function updateEffectImpl(fiberFlags, hookFlags, create, deps) {
+  var hook = updateWorkInProgressHook();
+  var nextDeps = deps === undefined ? null : deps;
+  var destroy = undefined;
+
+  if (currentHook !== null) {
+    var prevEffect = currentHook.memoizedState;
+    destroy = prevEffect.destroy;
+
+    if (nextDeps !== null) {
+      var prevDeps = prevEffect.deps;
+
+      if (areHookInputsEqual(nextDeps, prevDeps)) {
+        // deps UNCHANGED — push effect WITHOUT HasEffect
+        hook.memoizedState = pushEffect(hookFlags, create, destroy, nextDeps);
+        return;
+      }
+    }
+  }
+
+  // deps CHANGED — push effect WITH HasEffect
+  currentlyRenderingFiber$1.flags |= fiberFlags;
+  hook.memoizedState = pushEffect(HasEffect | hookFlags, create, destroy, nextDeps);
+}
+// Two outcomes encoded as a bit:
+// deps changed   →  tag = HasEffect | Passive$1  (e.g. 1 | 8 = 9)
+// deps unchanged →  tag = Passive$1              (e.g. 8)</code></pre>
+
+  <p>Now the commit side. When <code>flushPassiveEffects</code> walks the effects to run them, it does <strong>not</strong> re-compare deps. It just checks the bit:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">function commitHookEffectListMount(flags, finishedWork) {
+  var updateQueue = finishedWork.updateQueue;
+  var lastEffect = updateQueue !== null ? updateQueue.lastEffect : null;
+
+  if (lastEffect !== null) {
+    var firstEffect = lastEffect.next;
+    var effect = firstEffect;
+
+    do {
+      if ((effect.tag &amp; flags) === flags) {  // ← bit check, NOT deps comparison
+        var create = effect.create;
+        effect.destroy = create();           // run the effect
+      }
+      effect = effect.next;
+    } while (effect !== firstEffect);
+  }
+}
+// No prevDeps access. No areHookInputsEqual call. Just: tag &amp; HasEffect.</code></pre>
+
+  <p>So the two phases share one effect object and communicate through one bit. Render writes the bit; commit reads it.</p>
+
+  <pre class="diagram">RENDER PHASE                           COMMIT PHASE
+─────────────                          ─────────────
+walk hook chain                        walk effect ring
+  ↓                                      ↓
+compare prevDeps vs nextDeps           effect.tag &amp; HasEffect?
+  ↓                                      ↓
+deps changed?                          yes → run create()
+  ↓                                      ↓
+pushEffect(HasEffect | Passive)        no  → skip
+  ↓
+same effect object ───────────────────▶ same effect object
+  (via hook.memoizedState)               (via fiber.updateQueue.lastEffect)</pre>
+
+  <p>Why split it this way? Render can be interrupted and restarted in concurrent mode — if it is, the deps simply get compared again and the bit is overwritten with the latest result, which is fine because render is repeatable. Commit must be fast and uninterruptible, so a single <code>tag &amp; flags</code> test is the cheapest possible decision.</p>
+
+  <details>
+    <summary>Show the full source: how the effect object is built (pushEffect)</summary>
+    <p>Both <code>mountEffectImpl</code> and <code>updateEffectImpl</code> call <code>pushEffect</code> to create the effect object and link it into a circular list on the fiber. The list is circular so React can start at <code>lastEffect.next</code> (the first effect) and iterate every effect without a separate head pointer or a count.</p>
+    <pre><code class="language-js">// pushEffect — called by mountEffectImpl / updateEffectImpl
+function pushEffect(tag, create, destroy, deps) {
+  var effect = {
+    tag: tag,        // Passive$1, Layout, HasEffect, etc.
+    create: create,  // Your effect function (a closure)
+    destroy: destroy,// Cleanup returned by the previous run
+    deps: deps,      // Dependency array
+    next: null       // Circular link (filled in below)
+  };
+
+  var componentUpdateQueue = currentlyRenderingFiber$1.updateQueue;
+
+  if (componentUpdateQueue === null) {
+    // First effect on this fiber: create queue, point effect at itself
+    componentUpdateQueue = createFunctionComponentUpdateQueue();
+    currentlyRenderingFiber$1.updateQueue = componentUpdateQueue;
+    componentUpdateQueue.lastEffect = effect.next = effect;  // Circular!
+  } else {
+    var lastEffect = componentUpdateQueue.lastEffect;
+    if (lastEffect === null) {
+      componentUpdateQueue.lastEffect = effect.next = effect;
+    } else {
+      // Insert new effect between lastEffect and firstEffect
+      var firstEffect = lastEffect.next;
+      lastEffect.next = effect;
+      effect.next = firstEffect;  // Complete the circle
+      componentUpdateQueue.lastEffect = effect;  // New tail
+    }
+  }
+
+  return effect;  // Returned and stored in hook.memoizedState
+}</code></pre>
+  </details>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p><code>[]</code> does not mean "run once." It means "deps never change, so <code>areHookInputsEqual</code> always returns true, so <code>HasEffect</code> is never set after mount, so the effect callback is never executed again." The closure from mount is frozen with whatever values it captured at the time.</p>
+  </aside>
+
+  <p>Here is the classic trap that follows from that bit. The dependency array is empty, but the effect reads a prop:</p>
+
+  <pre><code class="language-js">function MyComponent({ userId }) {
+  const [data, setData] = useState(null)
+
+  useEffect(() => {
+    async function fetchData() {
+      const res = await fetch(`/api/user/${userId}`)
+      const json = await res.json()
+      setData(json)
+    }
+    fetchData()
+    return () => console.log('cleanup', userId)
+  }, [])  // ← THE BUG: empty deps
+}</code></pre>
+
+  <p>When <code>userId</code> changes from <code>"alice"</code> to <code>"bob"</code>, a new closure is created that captures <code>"bob"</code> — but <code>updateEffectImpl</code> compares <code>[]</code> to <code>[]</code>:</p>
+
+  <pre><code class="language-js">// updateEffectImpl with deps = []
+var prevDeps = prevEffect.deps;  // prevDeps = []
+var nextDeps = [];               // nextDeps = []
+
+if (areHookInputsEqual(nextDeps, prevDeps)) {
+  // areHookInputsEqual: loop runs 0 times (empty), returns true
+  // Effect pushed WITHOUT HasEffect
+  hook.memoizedState = pushEffect(hookFlags, create, destroy, nextDeps);
+  return;  // ← BAILS OUT — effect with userId="bob" won't run
+}</code></pre>
+
+  <p>An empty array has length 0, so <code>areHookInputsEqual</code> loops zero times and returns <code>true</code>. The <code>HasEffect</code> bit is never set, the commit-phase bit check skips the new effect, and the fetch for <code>"bob"</code> never fires. The fix is to list what the effect reads — <code>}, [userId]);</code> — so the bit gets set when <code>userId</code> changes.</p>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>Render only <em>collects</em> effects (stores your function + sets a flag); it never calls them. The flag decides whether the function fires during commit (<code>useLayoutEffect</code>) or after paint (<code>useEffect</code>).</li>
+      <li>Layout effects run synchronously inside the commit, before paint. Passive effects are scheduled via <code>scheduleCallback</code> at Normal priority and run inside <code>flushPassiveEffects</code> after paint — cleanups first, then new effects.</li>
+      <li>Deps are compared once during render and the answer is stored as the <code>HasEffect</code> bit on <code>effect.tag</code>; commit just tests <code>tag &amp; HasEffect</code> to decide run or skip — so <code>[]</code> means "never re-fire," not "run once."</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>A component logs <code>'layout'</code> inside <code>useLayoutEffect</code> and <code>'passive'</code> inside <code>useEffect</code>. Using the timeline diagram, in what order do the two logs appear, and which one runs before the browser paints?</li>
+      <li>On a re-render, an effect's deps did not change. Reading <code>updateEffectImpl</code> and <code>commitHookEffectListMount</code>: what is <code>effect.tag</code>, and does commit call <code>create()</code>?</li>
+      <li>Spot the wrong reasoning: "I passed <code>[]</code> so my effect runs exactly once, on mount, and that is the only time the callback is ever created." What part is imprecise?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p><strong>1.</strong> Order is <code>'layout'</code> then <code>'passive'</code>. <code>useLayoutEffect</code> runs in commit Phase 2c (synchronously, before paint); <code>useEffect</code> is only <em>scheduled</em> during commit and runs inside <code>flushPassiveEffects</code> <em>after</em> the browser paints. So only <code>'layout'</code> runs before paint.</p>
+      <p><strong>2.</strong> <code>effect.tag = Passive$1</code> with no <code>HasEffect</code> bit, because <code>areHookInputsEqual</code> returned true and <code>updateEffectImpl</code> took the early <code>return</code> that pushes without <code>HasEffect</code>. During commit, <code>(effect.tag &amp; flags) === flags</code> is false (the <code>HasEffect</code> bit is missing), so <code>create()</code> is <strong>not</strong> called — the effect is skipped.</p>
+      <p><strong>3.</strong> The "callback created once" part is wrong. Your component function runs on every render, so a <em>new</em> effect closure is created each time (capturing that render's values). What <code>[]</code> actually controls is the <code>HasEffect</code> bit: <code>areHookInputsEqual([], [])</code> is always true, so after mount the bit is never set and the freshly-created closure is never <em>called</em>. The callback keeps being re-created and thrown away; it just never fires again.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="5-2.html"><span class="dir">← Previous</span><span class="ttl">5.2 Batching: many setStates, one render</span></a><a class="next" href="5-4.html"><span class="dir">Next →</span><span class="ttl">5.4 Events: a click becomes a SyntheticEvent</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

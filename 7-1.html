@@ -1,0 +1,667 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>7.1 Suspense: throw, fallback, retry — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html" class="active"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 7 · Suspense, Errors & Activity · 7.1</div>
+<div class="part-banner">Module 7 · Suspense, Errors & Activity</div>
+<section class="module" id="l-7-1">
+  <h2 class="ch-title"><span class="ch-num">7.1</span> Suspense: throw, fallback, retry</h2>
+
+  <p>A component needs data that hasn't arrived yet. What should React do — block the whole page, render half a screen, or show a spinner? This lesson explains the surprisingly small trick React uses to answer that: the component <strong>throws</strong>, React shows a fallback, and then it <strong>tries again</strong> when the data lands. By the end you'll be able to trace that loop by hand.</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>Explain how a component "suspends" by throwing a promise, and what React does the instant it catches one.</li>
+      <li>Trace the four beats — <em>throw → unwind → fallback → retry</em> — through a real example, round by round.</li>
+      <li>Read the lane bookkeeping (<code>pendingLanes</code>, <code>suspendedLanes</code>, <code>pingedLanes</code>) that tracks a suspended boundary.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> you've seen how React walks the Fiber tree one unit at a time (<code>beginWork</code> going down, <code>completeWork</code> coming back up) and how lanes mark which work is pending. Suspense reuses exactly that machinery.</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>A <strong>Suspense boundary</strong> is a safety net stretched under part of the tree. When a child can't finish — because data isn't ready — it <strong>throws</strong> (literally, a JavaScript <code>throw</code>), the net catches it, shows a fallback, and the child tries again once the data lands. React reuses its normal rewind machinery to do this; only the trigger (a thrown promise) and the retry strategy are special.</p>
+  </aside>
+
+  <h3>What Suspense looks like from outside</h3>
+
+  <p>From a component author's perspective, Suspense is a boundary that shows a <code>fallback</code> while any descendant is "not ready":</p>
+
+  <pre><code class="language-jsx">function ProfilePage() {
+  const data = useQuery('/api/profile');  // may throw a promise
+  return &lt;div&gt;{data.name}&lt;/div&gt;;
+}
+
+&lt;Suspense fallback={&lt;Spinner /&gt;}&gt;
+  &lt;ProfilePage /&gt;
+&lt;/Suspense&gt;</code></pre>
+
+  <p>A component signals "not ready" by <strong>throwing a promise</strong> — any object with a <code>.then</code> method, which React calls a <em>thenable</em>. The <code>use(promise)</code> hook built into React 18/19 does this for you, but any code can throw a thenable and Suspense will catch it.</p>
+
+  <h3>The core loop: throw, rewind, fallback, ping, retry</h3>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>React renders the tree <strong>top-to-bottom</strong>. When it reaches a component whose data isn't ready, that component <em>can't finish</em>. Rather than restart from scratch, React <strong>rewinds back up</strong> to the nearest <code>&lt;Suspense&gt;</code> boundary, swaps in the fallback, attaches a listener to the promise, and <strong>retries</strong> once the data lands. That rewind-back-up is the <strong>unwind</strong>.</p>
+  </aside>
+
+  <p>Let's slow that down with two components, where the second one needs data that depends on the first:</p>
+
+  <pre><code class="language-jsx">function Profile() {
+  const user = use(fetchUser(id));         // round 1: not ready → throws
+  return &lt;&gt;&lt;h1&gt;{user.name}&lt;/h1&gt;&lt;Posts /&gt;&lt;/&gt;;
+}
+function Posts() {
+  const posts = use(fetchPosts(id));       // round 2: not ready → throws
+  return &lt;ul&gt;{posts.map(p =&gt; &lt;li key={p.id}&gt;{p.title}&lt;/li&gt;)}&lt;/ul&gt;;
+}
+
+&lt;Suspense fallback={&lt;Spinner /&gt;}&gt;
+  &lt;Profile /&gt;
+&lt;/Suspense&gt;</code></pre>
+
+  <p><strong>Round 1 — hitting missing data:</strong></p>
+  <ol>
+    <li>React renders <code>&lt;Suspense&gt;</code>, then descends into <code>&lt;Profile&gt;</code>.</li>
+    <li><code>use(userPromise)</code> — data isn't ready → <strong>throws the promise</strong>.</li>
+    <li>React catches it, <em>unwinds</em> back up to the nearest <code>&lt;Suspense&gt;</code> (popping all internal bookkeeping stacks it pushed on the way down).</li>
+    <li>The boundary is marked <code>DidCapture</code>; its next <code>beginWork</code> renders the <strong>fallback</strong> — <code>&lt;Spinner /&gt;</code>.</li>
+    <li>A listener is attached to the promise: "when this resolves, ping me" (<code>pingedLanes</code>).</li>
+    <li>Commit → user sees the spinner.</li>
+  </ol>
+
+  <p><strong>Round 2 — data arrives, retry:</strong></p>
+  <ol start="7">
+    <li>The promise resolves → listener fires → React schedules a fresh render of the subtree.</li>
+    <li>Profile renders again; <code>use(userPromise)</code> now <strong>returns</strong> the user (no throw). Profile renders <code>&lt;Posts /&gt;</code>.</li>
+    <li><code>&lt;Posts /&gt;</code> calls <code>use(postsPromise)</code> — also not ready → throws → same unwind → spinner stays.</li>
+  </ol>
+
+  <p><strong>Round 3:</strong> both promises resolved → nothing throws → <strong>commit real UI</strong>. Spinner is replaced.</p>
+
+  <p>Here is the same flow as a picture. Read it as: render goes <em>down</em>, the throw bounces back <em>up</em> to the net, and the resolved promise pings React to start over.</p>
+
+  <pre class="diagram">    ┌──────────────────┐
+    │   &lt;Suspense&gt;     │  ◄── (4) unwind stops here; set DidCapture → render fallback
+    └────────┬─────────┘
+             │  (1) render down ↓          ▲ (4) rewind up (pop stacks)
+    ┌────────▼─────────┐
+    │   &lt;Profile&gt;      │  ──(2) use() throws the promise──┐
+    └──────────────────┘                                  │
+                                                          ▼
+   (5) "ping me when ready"  ◄───────────  attach listener to the promise
+              │
+   (7) promise resolves → ping → fresh render → Profile runs again ✅</pre>
+
+  <h4>Why React finishes the current render instead of starting over</h4>
+
+  <p>When a component throws, React has already built parts of the tree (siblings rendered before the throwing component, parent nodes). Discarding all that work just to show a spinner would be wasteful. React's rule is: <strong>no partial commits</strong> — it needs one <em>complete</em> tree before it can paint. So it finishes the current render by swapping the fallback in at the boundary and completing the remaining siblings.</p>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha — waterfalls</div>
+    <p>Because <code>&lt;Posts /&gt;</code> is only rendered once <code>Profile</code> has the user, the two fetches run <strong>sequentially</strong>. Fetching them in parallel (a single promise) collapses this to one round. The waterfall is the cost of <em>dependent</em> fetches, not an inherent Suspense cost.</p>
+  </aside>
+
+  <h3>Lane state during suspend and retry</h3>
+
+  <p>Suspense is wired into the lanes system from earlier modules. A lane is just a bit that marks "there is work to do here." When a component suspends, its lane moves from <em>pending</em> to <em>suspended</em>. When the promise resolves (the ping), the lane moves to <em>pinged</em> and gets priority at the next scheduling opportunity.</p>
+
+  <p>The root keeps three separate sets of lanes so it always knows which state each piece of work is in:</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// Three lane "buckets" on the root:
+root.pendingLanes    // work that needs to happen
+root.suspendedLanes  // work waiting on async data
+root.pingedLanes     // suspended work that's ready to resume
+
+// When a component suspends:
+root.suspendedLanes |= workInProgressRootRenderLanes;
+
+// When the promise resolves (inside wakeable.then()):
+root.pingedLanes |= suspendedLanes;
+ensureRootIsScheduled(root);      // queue a fresh render
+
+// getNextLanes() prioritises pinged lanes:
+const pingedLanes = root.pingedLanes &amp; pendingLanes;
+if (pingedLanes !== NoLanes) return pingedLanes;  // resume first</code></pre>
+
+  <p>The same story, told as a timeline in milliseconds — watch one lane bit move between the three buckets:</p>
+
+  <pre class="diagram">T=0ms   User navigates → TransitionLane update
+        root.pendingLanes = TransitionLane
+
+T=1ms   &lt;ProfilePage&gt; throws promise
+        root.suspendedLanes |= TransitionLane   // "waiting"
+        root.pendingLanes   &amp;= ~TransitionLane  // remove from pending
+        Show &lt;Spinner /&gt;
+
+T=100ms Promise resolves
+        root.pingedLanes    |= TransitionLane   // "ready"
+        root.pendingLanes   |= TransitionLane   // add back
+        ensureRootIsScheduled(root)             // schedule retry
+
+T=101ms getNextLanes picks pingedLanes → re-render → real content ✅</pre>
+
+  <h3>How the work loop catches a thrown thenable</h3>
+
+  <p>So where does the catch actually happen? Inside React's work loop, every unit of work runs in a <code>try/catch</code>. When something is thrown, <code>handleError</code> inspects it. If the thrown value has a <code>.then</code> method, it is a promise, and React routes it to the Suspense path instead of treating it as a crash.</p>
+
+  <p class="src-label">The real code — <code>handleError</code> in ReactFiberWorkLoop.js</p>
+  <pre><code class="language-js">function handleError(root, thrownValue) {
+  if (typeof thrownValue === 'object' &amp;&amp; thrownValue !== null) {
+    if (typeof thrownValue.then === 'function') {
+      // ── PROMISE THROWN (Suspense) ──
+      const wakeable = thrownValue;
+      const sourceFiber = workInProgress;
+
+      // mark this lane as suspended
+      root.suspendedLanes |= workInProgressRootRenderLanes;
+
+      // attach ping listener
+      wakeable.then(
+        () =&gt; {
+          root.pingedLanes |= suspendedLanes;  // ready to resume
+          ensureRootIsScheduled(root);
+        },
+        error =&gt; { /* promise rejected → handle as error */ }
+      );
+
+      // unwind to the nearest Suspense boundary
+      throwException(root, sourceFiber, wakeable);
+    }
+  }
+}</code></pre>
+
+  <p>Three things happen here, in order: the lane is marked <code>suspended</code>, a ping listener is armed on the promise, and <code>throwException</code> kicks off the unwind back to the boundary. That's the whole catch in one function.</p>
+
+  <h3>The simplified implementation (React 19)</h3>
+
+  <p>The real source encodes every step into bit flags on the fiber — things like <code>fiber.flags |= 32768</code> or <code>(flags &amp; -65537) | 128</code>. Those are hard to read. Replacing each bit with a named boolean makes the same mechanism readable:</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Real React</th><th>Simplified</th><th>Meaning</th></tr></thead>
+    <tbody>
+      <tr><td><code>fiber.flags |= 32768</code></td><td><code>fiber.incomplete = true</code></td><td>this fiber threw — don't finish it</td></tr>
+      <tr><td><code>fiber.flags |= 65536</code></td><td><code>fiber.shouldCapture = true</code></td><td>this boundary should catch</td></tr>
+      <tr><td><code>fiber.flags |= 128</code></td><td><code>fiber.didCapture = true</code></td><td>boundary caught → render fallback</td></tr>
+      <tr><td><code>(flags &amp; -65537) | 128</code></td><td><code>shouldCapture=false; didCapture=true</code></td><td>the boundary "flip"</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>With those names in hand, here is the entire mechanism — <code>use()</code>, the render loop, the unwind, and the retry — in about ninety readable lines. Don't memorize it; skim it once, then we'll trace it.</p>
+
+  <p class="src-label">The complete mechanism in ~90 readable lines</p>
+  <details>
+  <summary>Show the full source</summary>
+  <pre><code class="language-js">// ── global work-loop state ──
+let workInProgress  = null;   // fiber currently being processed
+let suspendedReason = null;   // null | 'data' | 'error'
+let thrownValue     = null;   // the promise or error that was thrown
+let suspenseHandler = null;   // nearest &lt;Suspense&gt; on the stack (a cursor)
+
+// ── use(): how a component "suspends" ──
+function use(promise) {
+  if (promise.status === 'fulfilled') return promise.value;   // data ready
+  if (promise.status === 'rejected')  throw promise.reason;   // failed → real error
+  if (!promise.status) {
+    promise.status = 'pending';
+    promise.then(
+      v =&gt; { promise.status = 'fulfilled'; promise.value  = v; },
+      e =&gt; { promise.status = 'rejected';  promise.reason = e; }
+    );
+  }
+  throw promise;   // PENDING → throw the promise = "stop me, I'm not ready"
+}
+
+// ── the render loop (renderRootConcurrent) ──
+function renderRoot(root) {
+  workInProgress = root.firstChild;
+  while (true) {
+    try {
+      if (suspendedReason !== null &amp;&amp; workInProgress !== null) {
+        const fiber = workInProgress, value = thrownValue, reason = suspendedReason;
+        suspendedReason = null; thrownValue = null;
+
+        if (reason !== 'error' &amp;&amp; value.status === 'fulfilled') {
+          replayUnitOfWork(fiber);            // FAST PATH: data already here
+        } else {
+          throwAndUnwind(root, fiber, value); // SLOW PATH: rewind to boundary
+        }
+      }
+      workLoop();   // run normally until something throws or we finish
+      return;
+    } catch (err) {
+      handleThrow(err);   // classify; loop again
+    }
+  }
+}
+
+function workLoop() {
+  while (workInProgress !== null) performUnitOfWork(workInProgress);
+}
+
+// ── handleThrow: classify, don't unwind yet ──
+function handleThrow(err) {
+  suspendedReason = isPromise(err) ? 'data' : 'error';
+  thrownValue = err;
+  // workInProgress still points at the fiber that threw
+}
+
+// ── one unit of work (going DOWN) ──
+function performUnitOfWork(fiber) {
+  if (fiber.type === Suspense) pushSuspenseHandler(fiber);
+  const next = beginWork(fiber);   // runs your component; use() may THROW here
+  if (next === null) completeUnitOfWork(fiber);
+  else workInProgress = next;
+}
+
+function beginWork(fiber) {
+  if (fiber.type === Suspense) {
+    return fiber.didCapture
+      ? renderChild(fiber, fiber.props.fallback)   // caught → spinner
+      : renderChild(fiber, fiber.props.children);  // normal → real children
+  }
+  if (isFunctionComponent(fiber.type)) {
+    return reconcile(fiber, fiber.type(fiber.props)); // calls Profile(); use() throws here
+  }
+}
+
+// ── the UNWIND (going back UP) ──
+function throwAndUnwind(root, sourceFiber, value) {
+  throwException(root, sourceFiber, value);  // 1. find boundary + arm retry
+  unwindToBoundary(sourceFiber);             // 2. rewind stack to it
+}
+
+function throwException(root, sourceFiber, value) {
+  sourceFiber.incomplete = true;
+  if (isPromise(value)) {
+    const boundary = suspenseHandler;         // nearest &lt;Suspense&gt; from cursor
+    boundary.shouldCapture = true;
+    attachPingListener(root, value);          // retry when promise resolves
+  } else {
+    let f = sourceFiber.return;               // ERROR: walk up to nearest Error Boundary
+    while (f &amp;&amp; !isErrorBoundary(f)) f = f.return;
+    if (f) f.shouldCapture = true;
+  }
+}
+
+function unwindToBoundary(fiber) {
+  let f = fiber;
+  while (f !== null) {
+    const next = unwindWork(f);               // pop this fiber's stacks; is it the catcher?
+    if (next !== null) {                      // found the boundary
+      next.incomplete = false;
+      workInProgress = next;                  // resume rendering HERE
+      return;
+    }
+    if (f.return) f.return.incomplete = true; // not the catcher → propagate up
+    f = f.return;
+  }
+  workInProgress = null;  // nobody caught → whole tree suspended/errored
+}
+
+function unwindWork(fiber) {
+  if (fiber.type === Suspense) {
+    popSuspenseHandler(fiber);
+    if (fiber.shouldCapture) {
+      fiber.shouldCapture = false;
+      fiber.didCapture    = true;   // THE FLIP: next beginWork renders fallback
+      return fiber;                 // "I'm the catcher, stop here"
+    }
+    return null;
+  }
+  popStacksFor(fiber);   // pop context / host stacks this fiber pushed
+  return null;
+}
+
+// ── REPLAY (fast path: promise resolved synchronously) ──
+function replayUnitOfWork(fiber) {
+  const next = beginWork(fiber);   // use() now RETURNS the value
+  if (next === null) completeUnitOfWork(fiber);
+  else workInProgress = next;
+}
+
+// ── PING → RETRY ──
+function attachPingListener(root, promise) {
+  promise.then(() =&gt; pingSuspendedRoot(root));
+}
+function pingSuspendedRoot(root) {
+  scheduleRender(root);   // start a fresh render → retry the boundary's subtree
+}</code></pre>
+  </details>
+
+  <h4>The boundary "flip"</h4>
+
+  <p>The single most important line above is inside <code>unwindWork</code>. When the unwind reaches a Suspense fiber that was marked <code>shouldCapture</code>, it flips two booleans:</p>
+
+  <pre><code class="language-js">fiber.shouldCapture = false;
+fiber.didCapture    = true;   // THE FLIP: next beginWork renders fallback
+return fiber;                 // "I'm the catcher, stop here"</code></pre>
+
+  <p>Returning the fiber stops the rewind here. Setting <code>didCapture</code> means the very next <code>beginWork</code> on this boundary renders <code>props.fallback</code> instead of <code>props.children</code>. One boolean is the whole difference between "show the real content" and "show the spinner."</p>
+
+  <h4>Trace through the waterfall</h4>
+
+  <p>Now follow our two-component example through the simplified functions. Each round is one render attempt; the ping between rounds is what restarts the loop.</p>
+
+  <pre class="diagram">ROUND 1
+  performUnitOfWork(Suspense) → pushSuspenseHandler(Suspense)
+  performUnitOfWork(Profile)  → use(userPromise) pending → THROW
+  catch → handleThrow         → suspendedReason='data', workInProgress=Profile
+  loop: value.status==='pending' → throwAndUnwind(root, Profile, userPromise)
+    throwException  → Profile.incomplete=true
+                      suspenseHandler(Suspense).shouldCapture=true
+                      attachPingListener(userPromise)
+    unwindToBoundary → unwindWork(Profile)=null → up
+                       unwindWork(Suspense): shouldCapture→didCapture → RETURN Suspense
+                       workInProgress = Suspense
+  workLoop: beginWork(Suspense) → didCapture → render fallback → 🌀 Spinner
+  commit → user sees 🌀
+  userPromise resolves → ping → scheduleRender → ROUND 2
+
+ROUND 2  (Suspense.didCapture reset for the fresh render)
+  Profile → use(userPromise) RETURNS user ✓ → renders &lt;Posts /&gt;
+  Posts   → use(postsPromise) pending → THROW  ← one level DEEPER
+  → same throwAndUnwind → Suspense catches again → 🌀 stays
+  postsPromise resolves → ping → ROUND 3
+
+ROUND 3
+  Suspense → Profile (user ✓) → Posts (posts ✓) → nothing throws → ✅ commit real UI</pre>
+
+  <h4>Why two listeners on the same promise</h4>
+
+  <p>Look closely and you'll notice the thrown promise gets <strong>two</strong> separate <code>.then</code> callbacks. They have different jobs, and you need both:</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th>Listener</th><th>Job</th><th>Attached by</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Note 1 — record value</strong></td><td>stamp <code>promise.status='fulfilled'; promise.value=data</code> so it's readable later</td><td>inside <code>use()</code></td></tr>
+      <tr><td><strong>Note 2 — ping React</strong></td><td>schedule a fresh render so React comes back and reads it</td><td><code>attachPingListener</code></td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <p>Drop either one and the loop breaks:</p>
+
+  <pre class="diagram">Only Note 1 (record, no ping):  value saved, but React never re-renders → spinner forever 🌀
+Only Note 2 (ping, no record):  React re-renders → use() has no value → throws again → infinite loop 🔁
+Both:                           re-render AND use() reads the saved value → returns it ✓ → done ✅</pre>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha — the stable-promise rule</div>
+    <p><code>use()</code> only returns on round 2 because the retry passes the <strong>same promise object</strong> (the one whose <code>status</code>/<code>value</code> got stamped). If a component creates a <strong>new</strong> promise on every render — e.g. <code>use(fetch('/user').then(r =&gt; r.json()))</code> — the retry gets a fresh <em>pending</em> promise, throws again, pings again, and so on: <strong>infinite suspense</strong>. The promise must come from a cache or stable source (<code>React.cache()</code>, a framework loader, or a memoized fetch) so the retry sees the same resolved promise.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight — React 18 vs 19</div>
+    <p>React 18 has <strong>no</strong> <code>replayUnitOfWork</code> / <code>suspendedReason</code> fast-path machine. Remove the fast path and the simplified code above matches 18.x exactly: a throw is caught → <code>throwException</code> → <code>completeUnitOfWork</code> finds <code>incomplete</code> → <code>unwindWork</code> up to the boundary. In-render replay (the fast path for an already-resolved promise) is the React 19 addition.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>A component suspends by <strong>throwing a promise</strong>; React's <code>handleError</code> sees the <code>.then</code> and treats it as a suspend, not a crash.</li>
+      <li>React <strong>unwinds</strong> up to the nearest <code>&lt;Suspense&gt;</code>, flips it to <code>didCapture</code> so it renders the fallback, and arms a <strong>ping</strong> listener on the promise.</li>
+      <li>When the promise resolves the ping schedules a fresh render; the <strong>same</strong> promise now returns its value, so <code>use()</code> no longer throws and the real UI commits.</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>In round 2 of the waterfall trace, <code>use(userPromise)</code> returns but <code>use(postsPromise)</code> throws. Predict what the user sees on screen after round 2 commits, and why.</li>
+      <li>A teammate writes <code>const data = use(fetch('/x').then(r =&gt; r.json()))</code> directly inside a component body. Predict the behavior and name the rule it breaks.</li>
+      <li>Read the flip in <code>unwindWork</code>: <code>fiber.shouldCapture = false; fiber.didCapture = true;</code>. If React skipped the <code>didCapture = true</code> line, what would the boundary's next <code>beginWork</code> render?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p><strong>1.</strong> The spinner stays. After round 2, <code>Posts</code> threw <code>postsPromise</code>, so React unwound to the same <code>&lt;Suspense&gt;</code> and rendered the fallback again. There is no complete tree without a spinner yet, and React makes no partial commits — so the user keeps seeing <code>&lt;Spinner /&gt;</code> until round 3, when nothing throws.</p>
+      <p><strong>2.</strong> Infinite suspense. <code>fetch(...).then(...)</code> builds a <em>new</em> promise on every render, so the retry never sees the resolved one — <code>use()</code> throws a fresh pending promise, pings again, re-renders, throws again. This breaks the <strong>stable-promise rule</strong>: the promise must come from a cache or stable source so the retry reads the same stamped <code>status</code>/<code>value</code>.</p>
+      <p><strong>3.</strong> It would render <code>props.children</code> (the real content) again — not the fallback. <code>beginWork</code> chooses the fallback only when <code>fiber.didCapture</code> is true; without the flip the boundary behaves as if nothing was caught, and the component that wasn't ready would just throw all over again.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="6-2.html"><span class="dir">← Previous</span><span class="ttl">6.2 What changed in React 19</span></a><a class="next" href="7-2.html"><span class="dir">Next →</span><span class="ttl">7.2 Error boundaries: what they catch</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

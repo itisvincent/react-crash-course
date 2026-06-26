@@ -1,0 +1,571 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>6.1 How hooks store state on a Fiber — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html" class="active"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 6 · Hooks Up Close · 6.1</div>
+<div class="part-banner">Module 6 · Hooks Up Close</div>
+<section class="module" id="l-6-1">
+  <h2 class="ch-title"><span class="ch-num">6.1</span> How hooks store state on a Fiber</h2>
+
+  <!-- 1. WHY THIS MATTERS -->
+  <p>A function component runs top to bottom and then it is gone — its local variables disappear the moment it returns. So where does the value behind <code>useState(0)</code> actually live <em>between</em> renders, and why does React insist you call your hooks in the same order every single time? This lesson follows that state to its real home: a small <strong>linked list</strong> hanging off the component's Fiber.</p>
+
+  <!-- 2. GOALS -->
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>...say exactly where a hook's value is stored and how React finds it again on the next render.</li>
+      <li>...read <code>mountWorkInProgressHook</code> and <code>updateWorkInProgressHook</code> and explain what each one does.</li>
+      <li>...explain, straight from the mechanism, why hooks must be called in the same order every render.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> you have seen that every component gets a <em>Fiber</em> — a little object that holds its work (Module 1) — and that calling <code>setState</code> schedules a fresh render of that component (lesson 5.1). Here we open up the field on the Fiber where hook state actually lives.</p>
+  </aside>
+
+  <!-- 3. THE IDEA, PLAIN -->
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Hooks are not magic globals. Picture a coat-check rack behind the counter. The function component is the clerk who forgets you the instant you walk away. The Fiber is the rack. Every hook you call hangs <strong>one more coat on the next numbered hook</strong>, always left to right. On your next visit the clerk walks the same hooks in the same order and hands each coat back — which only works if you ask for them in the <em>same order you hung them</em>. React identifies each hook by its <em>position</em> in that list, nothing else — so the order must never change.</p>
+  </aside>
+
+  <!-- 4. BUILD IT UP -->
+  <h3>A function forgets — the Fiber remembers</h3>
+
+  <p>Run a function component and its body executes once, returns some elements, and exits. Nothing inside it survives. That is a problem: <code>useState</code> has to remember its value for the <em>next</em> render.</p>
+
+  <p>The answer is that the value is not stored in the function at all. It is stored on the Fiber, in a field called <code>memoizedState</code>.</p>
+
+  <p>Each call to a hook during a render creates (or reuses) one small object — a <strong>hook node</strong>. All the nodes from one component join into a single singly-linked list, and the head of that list lives on <code>fiber.memoizedState</code>:</p>
+
+  <pre class="diagram">Fiber.memoizedState → Hook1 → Hook2 → Hook3 → null
+                        ↓        ↓        ↓
+                      state   effect    ref</pre>
+
+  <p>So a component that calls <code>useState</code>, then <code>useEffect</code>, then <code>useRef</code> ends up with a three-node chain. The first hook is the head; each node points to the next with a <code>next</code> field; the last points to <code>null</code>.</p>
+
+  <h3>One node per hook call</h3>
+
+  <p>Every hook node has the same shape. It carries the hook's current value plus the bookkeeping React needs to process updates, and the all-important <code>next</code> pointer that links it to the following hook.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// Simplified hook node structure
+const hook = {
+  memoizedState: any,      // The hook's current value (state, ref, callback…)
+  baseState: any,          // Base state before any skipped low-priority updates
+  baseQueue: Update | null,// Queue of updates that were deferred
+  queue: UpdateQueue,      // Pending updates (circular linked list)
+  next: Hook | null        // Pointer to next hook in the list
+};</code></pre>
+
+  <p>Notice the name collision: the <em>Fiber</em> has a <code>memoizedState</code> field (the head of the hook list), and each <em>hook node</em> also has a <code>memoizedState</code> field (that one hook's own value). Same name, two different levels.</p>
+
+  <p>React keeps the list building with just two module-level cursors. One walks the previous render's list; the other builds the current one.</p>
+
+  <p class="src-label">The real code — the cursors that drive everything</p>
+  <pre><code class="language-js">var renderLanes = 0,
+    currentlyRenderingFiber = null,    // The fiber currently being rendered
+    currentHook = null,                // Cursor into the PREVIOUS render's hook list
+    workInProgressHook = null,         // Cursor into the CURRENT render's hook list
+    didScheduleRenderPhaseUpdate = !1,
+    localIdCounter = 0,
+    thenableIndexCounter = 0,          // Separate counter for use() — NOT in the hook list
+    thenableState = null,              // Separate state for use() thenables
+    currentHookNameInDev = null,       // DEV: which hook is currently executing
+    hookTypesDev = null,               // DEV: array of hook names from previous render
+    hookTypesUpdateIndexDev = -1;      // DEV: cursor into hookTypesDev for comparison</code></pre>
+
+  <p>The two that matter right now are <code>currentHook</code> (reading the old list) and <code>workInProgressHook</code> (building the new one). Everything else about hook storage is built on these two.</p>
+
+  <h3>First render: build the list (mount)</h3>
+
+  <p>On a component's <strong>first</strong> render there is no previous list to copy from, so each hook just allocates a fresh node and links it on the end. That is the whole job of <code>mountWorkInProgressHook</code>.</p>
+
+  <p class="src-label">The real code — <code>mountWorkInProgressHook()</code></p>
+  <pre><code class="language-js">function mountWorkInProgressHook() {
+    var hook = {
+        memoizedState: null,   // The stored state value
+        baseState: null,       // Base state for update processing
+        baseQueue: null,       // Linked list of pending updates
+        queue: null,           // The update queue
+        next: null             // ← THE LINKED LIST POINTER
+    };
+    null === workInProgressHook
+        ? (currentlyRenderingFiber.memoizedState = workInProgressHook = hook)
+        : (workInProgressHook = workInProgressHook.next = hook);
+    return workInProgressHook;
+}</code></pre>
+
+  <p>Read the two branches in plain English. If <code>workInProgressHook</code> is still <code>null</code>, this is the <em>first</em> hook of the component, so its node becomes the head: it is stored straight onto <code>fiber.memoizedState</code>. Otherwise it is a later hook, so it is appended after the last one via <code>.next</code>. Either way the cursor moves forward to the node just added.</p>
+
+  <p>Call three hooks and you have built exactly the chain from before:</p>
+
+  <pre class="diagram">fiber.memoizedState → Hook1 → Hook2 → Hook3 → null
+                      (useState) (useEffect) (useState)</pre>
+
+  <h3>Every later render: walk the list (update)</h3>
+
+  <p>On every render <em>after</em> the first, the list already exists — it is sitting on the previous Fiber. Now the job is not to allocate fresh nodes but to <strong>walk the existing list one step at a time</strong>, copying each old node forward so this render gets its value back. That is <code>updateWorkInProgressHook</code>.</p>
+
+  <p class="src-label">The real code — <code>updateWorkInProgressHook()</code></p>
+  <pre><code class="language-js">function updateWorkInProgressHook() {
+    if (null === currentHook) {
+        var nextCurrentHook = currentlyRenderingFiber.alternate;
+        nextCurrentHook =
+            null !== nextCurrentHook ? nextCurrentHook.memoizedState : null;
+    } else nextCurrentHook = currentHook.next;    // advance one step
+
+    var nextWorkInProgressHook =
+        null === workInProgressHook
+            ? currentlyRenderingFiber.memoizedState
+            : workInProgressHook.next;
+
+    if (null !== nextWorkInProgressHook)
+        (workInProgressHook = nextWorkInProgressHook),
+        (currentHook = nextCurrentHook);
+    else {
+        // CRITICAL: no previous hook at this position — crash
+        if (null === nextCurrentHook) {
+            throw Error("Rendered more hooks than during the previous render.");
+        }
+        // Clone previous hook's data into new linked list node
+        currentHook = nextCurrentHook;
+        nextCurrentHook = {
+            memoizedState: currentHook.memoizedState,
+            baseState: currentHook.baseState,
+            baseQueue: currentHook.baseQueue,
+            queue: currentHook.queue,
+            next: null
+        };
+        null === workInProgressHook
+            ? (currentlyRenderingFiber.memoizedState = workInProgressHook =
+                nextCurrentHook)
+            : (workInProgressHook = workInProgressHook.next = nextCurrentHook);
+    }
+    return workInProgressHook;
+}</code></pre>
+
+  <p>The key line is the very first <code>else</code>: <code>nextCurrentHook = currentHook.next</code>. Each call <strong>advances exactly one step</strong> down the old list. The first hook call this render reads slot 1; the second reads slot 2; the third reads slot 3. There is no name, no key, no ID anywhere — a hook is matched to its previous value purely by <em>call order</em>.</p>
+
+  <p>And look at what happens if this render calls one hook too many: <code>nextCurrentHook</code> falls off the end and becomes <code>null</code>, so React throws <em>"Rendered more hooks than during the previous render."</em> The list itself is the safety check.</p>
+
+  <h3>The dispatcher: one name, two implementations</h3>
+
+  <p>Here is the piece that makes mount and update feel seamless. The <code>useState</code> you import is not a fixed function. It is a thin forwarder that calls through a swappable object React keeps at <code>ReactSharedInternals.H</code> — the <strong>dispatcher</strong>.</p>
+
+  <p>Before React runs your component, it points the dispatcher at the right set of internal functions: the <em>mount</em> dispatcher on the first render (so <code>useState</code> routes to the mount path) and the <em>update</em> dispatcher on every render after (so the same <code>useState</code> routes to the walk-the-list path). Same public API, completely different machinery underneath.</p>
+
+  <p>You can see the swap happen at the very top of <code>renderWithHooks</code> — the function that wraps every component render:</p>
+
+  <p class="src-label">The real code — <code>renderWithHooks()</code></p>
+  <pre><code class="language-js">function renderWithHooks(current, workInProgress, Component, props, secondArg, nextRenderLanes) {
+    renderLanes = nextRenderLanes;
+    currentlyRenderingFiber = workInProgress;
+
+    workInProgress.memoizedState = null;   // ① Reset hook list to empty
+    workInProgress.updateQueue = null;
+
+    // ② Choose the right dispatcher
+    ReactSharedInternals.H =
+        null !== current &amp;&amp; null !== current.memoizedState
+            ? HooksDispatcherOnUpdateInDEV   // Re-render
+            : HooksDispatcherOnMountInDEV;   // Fresh mount
+
+    var children = callComponentInDEV(Component, props, secondArg);  // ③ Call component
+
+    finishRenderingHooks(current, workInProgress);  // ④ Cleanup
+    return children;
+}</code></pre>
+
+  <p>Read the test in step ②: if there is a previous Fiber (<code>current</code>) and it already has a hook list (<code>current.memoizedState</code>), this is a re-render, so use the update dispatcher. Otherwise it is a fresh mount. That single check is what decides whether your <code>useState</code> call allocates a node or walks the list.</p>
+
+  <!-- 5. SEE IT IN THE SOURCE -->
+  <h3>See it in the source: the dispatcher as a guardrail</h3>
+
+  <p>The dispatcher is not only a convenience — it is also how React makes hooks <em>illegal</em> at the wrong time. When no component is rendering, React points the dispatcher at <code>ContextOnlyDispatcher</code>, where almost every hook is wired straight to a throw.</p>
+
+  <p class="src-label">The real code — <code>ContextOnlyDispatcher</code></p>
+  <pre><code class="language-js">ContextOnlyDispatcher = {
+    readContext: readContext,
+    use: use,                              // use() STILL WORKS
+    useCallback: throwInvalidHookError,    // Everything else THROWS
+    useContext: throwInvalidHookError,
+    useEffect: throwInvalidHookError,
+    useImperativeHandle: throwInvalidHookError,
+    useLayoutEffect: throwInvalidHookError,
+    useMemo: throwInvalidHookError,
+    useReducer: throwInvalidHookError,
+    useRef: throwInvalidHookError,
+    useState: throwInvalidHookError,
+    // ... all hooks map to throwInvalidHookError
+};
+
+function throwInvalidHookError() {
+    throw Error(
+        "Invalid hook call. Hooks can only be called inside of the body " +
+        "of a function component..."
+    );
+}</code></pre>
+
+  <p>This is the real reason for the rule "only call hooks from inside a function component." Outside a render, the dispatcher simply does not have working hook functions installed — call <code>useState</code> in a click handler or a plain helper and you hit <code>throwInvalidHookError</code>. The famous error message is literally a property on this object.</p>
+
+  <details>
+    <summary>Show the full source — how the swap is set up and torn down</summary>
+    <p>After your component returns, <code>finishRenderingHooks</code> flips the dispatcher back to the "no hooks allowed" trap and also catches the opposite mistake — calling <em>fewer</em> hooks than last time (an early <code>return</code> that skipped a hook):</p>
+    <p class="src-label">The real code — <code>finishRenderingHooks()</code></p>
+    <pre><code class="language-js">function finishRenderingHooks(current, workInProgress) {
+    // ① Switch to ContextOnlyDispatcher — no more hooks allowed
+    ReactSharedInternals.H = ContextOnlyDispatcher;
+
+    // ② Check for unconsumed hooks in previous render's list
+    var didRenderTooFewHooks =
+        null !== currentHook &amp;&amp; null !== currentHook.next;
+
+    // ③ Reset all state
+    renderLanes = 0;
+    currentHook = workInProgressHook = currentlyRenderingFiber = null;
+    thenableIndexCounter = 0;
+    thenableState = null;
+
+    // ④ If leftover hooks remain → crash
+    if (didRenderTooFewHooks)
+        throw Error(
+            "Rendered fewer hooks than expected. This may be caused by " +
+            "an accidental early return statement."
+        );
+}</code></pre>
+    <p>So the two failure directions are caught in two different places: <em>too many</em> hooks crashes inside <code>updateWorkInProgressHook</code> (it runs off the end of the old list), while <em>too few</em> hooks is caught here, by noticing the previous list still had unconsumed nodes (<code>currentHook.next</code> is not <code>null</code>).</p>
+    <p>The full lifecycle of the dispatcher across one render looks like this:</p>
+    <pre class="diagram">Component render starts
+  │
+  ▼
+ReactSharedInternals.H = HooksDispatcherOnUpdateInDEV    ← Hooks ALLOWED ✅
+  │
+  ▼
+Component function executes
+  │
+  ├── useState()     → works normally ✅
+  ├── useEffect()    → works normally ✅
+  ├── useMemo(() =&gt; {
+  │     ReactSharedInternals.H = InvalidNestedHooksDispatcher  ← Hooks WARN ⚠️
+  │     useState()   → warnInvalidHookAccess() + still runs
+  │   })
+  │   ReactSharedInternals.H = HooksDispatcherOnUpdateInDEV    ← Restored ✅
+  │
+  ▼
+finishRenderingHooks()
+  │
+  ▼
+ReactSharedInternals.H = ContextOnlyDispatcher           ← Hooks THROW ❌
+  │
+  ▼
+Any hook call → "Invalid hook call. Hooks can only be called
+                inside of the body of a function component..."</pre>
+  </details>
+
+  <h3>Why the rules of hooks exist</h3>
+
+  <p>Now the three "rules of hooks" stop being arbitrary etiquette and become direct consequences of the linked list.</p>
+
+  <p>Because <code>updateWorkInProgressHook</code> advances by exactly one slot per call, the <em>n</em>th hook call always reads the <em>n</em>th node. Put a hook behind an <code>if</code>, and on some renders that call disappears — every hook after it shifts up by one slot and starts reading the wrong node's value.</p>
+
+  <p>Here is what a conditional hook does to the chain:</p>
+
+  <pre class="diagram">Previous render:  Hook1(useState) → Hook2(useEffect) → null
+                    ↑                  ↑
+                  call #1            call #2
+
+Current render (condition changed):
+                  Hook1(useState) → Hook2(useState) → ???
+                    ↑                  ↑                ↑
+                  call #1            call #2          call #3 → CRASH
+                                   (was useEffect,      "Rendered more hooks
+                                    now gets useState    than previous render"
+                                    data → CORRUPTION)</pre>
+
+  <p>That is why the rule is "call hooks at the top level only" — never inside a condition, loop, or nested function. The fix is always the same: keep the hook calls unconditional and put the condition <em>inside</em> the hook, not around it.</p>
+
+  <!-- 6. GOTCHAS -->
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha — order, not identity</div>
+    <pre><code class="language-js">// ❌ BAD: conditional hook breaks the linked list
+function Component({ show }) {
+  if (show) {
+    useState(0);  // Hook 1 on some renders
+  }
+  useState('');   // Now this is Hook 1 OR Hook 2 — React cannot tell!
+}
+
+// ✅ GOOD: unconditional order, conditional logic inside
+function Component({ show }) {
+  const [count, setCount] = useState(0);  // Always Hook 1
+  const [name,  setName]  = useState(''); // Always Hook 2
+  // put the condition inside, not around, the hook
+}</code></pre>
+    <p>The "Rendered more / fewer hooks" crash is a <strong>development</strong> safety net. In a production build the list mechanism still runs, but the mismatch may not throw — instead one hook silently reads another hook's slot, giving you <strong>corrupt state with no error</strong>. A hook-order bug that escapes to production can be extremely hard to diagnose.</p>
+  </aside>
+
+  <!-- 7. RECAP -->
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>A component's hook state lives in a <strong>singly-linked list of hook nodes</strong> rooted at <code>fiber.memoizedState</code> — not in the function.</li>
+      <li><code>mountWorkInProgressHook</code> <em>builds</em> that list on the first render; <code>updateWorkInProgressHook</code> <em>walks</em> it one step per hook call on every render after.</li>
+      <li>The <strong>dispatcher</strong> (<code>ReactSharedInternals.H</code>) swaps in mount vs. update hook functions, and traps calls made outside a render — which is exactly why the rules of hooks hold.</li>
+    </ul>
+  </aside>
+
+  <!-- 8. TRY IT -->
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>A component calls <code>useRef</code>, then <code>useState</code>, then <code>useEffect</code>. Sketch the list on <code>fiber.memoizedState</code>: how many nodes, in what order, and what does the last node's <code>next</code> point to?</li>
+      <li>On a re-render, which one line inside <code>updateWorkInProgressHook</code> is responsible for matching each hook to its previous value? What does that tell you about how a hook is identified?</li>
+      <li>A teammate says "wrapping a <code>useState</code> in an <code>if</code> is fine as long as the condition is usually true." Using the dispatcher and the list, explain why that reasoning is wrong.</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p>1. Three nodes, in call order: <code>fiber.memoizedState → Hook1(useRef) → Hook2(useState) → Hook3(useEffect) → null</code>. The last node's <code>next</code> is <code>null</code> — that is how React knows the list has ended.</p>
+      <p>2. The line <code>else nextCurrentHook = currentHook.next;</code> — it advances the cursor exactly one step down the previous render's list per hook call. So a hook is identified purely by its <strong>call position</strong> (the <em>n</em>th call reads the <em>n</em>th node), never by a name, key, or ID.</p>
+      <p>3. The update dispatcher walks the list one slot per call regardless of <em>why</em> a call was skipped. The first render the condition is false, the guarded <code>useState</code> is not called, so every later hook reads the slot one position too early — and an extra/missing call can also run off the end and throw <em>"Rendered more hooks than during the previous render."</em> "Usually true" is exactly the trap: it works until the one render where it is false, then silently corrupts state (or crashes). The rule is positional, so the fix is to call the hook unconditionally and move the condition inside it.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="5-4.html"><span class="dir">← Previous</span><span class="ttl">5.4 Events: a click becomes a SyntheticEvent</span></a><a class="next" href="6-2.html"><span class="dir">Next →</span><span class="ttl">6.2 What changed in React 19</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

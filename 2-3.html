@@ -1,0 +1,567 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>2.3 A full pass, visualized — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html" class="active"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 2 · One Pass of Work · 2.3</div>
+<div class="part-banner">Module 2 · One Pass of Work</div>
+<section class="module" id="l-2-3">
+  <h2 class="ch-title"><span class="ch-num">2.3</span> A full pass, visualized</h2>
+
+  <p>You have learned the pieces one at a time: what a Fiber is, how Fibers link, the two trees, and the split between rendering and committing. This lesson does no new teaching — it puts those pieces side by side in two annotated maps so you can trace a single update from the work tree all the way to the painted screen, in one breath.</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>Read the work tree as a whole: name every pointer on a Fiber (<code>child</code>, <code>sibling</code>, <code>return</code>, <code>alternate</code>, <code>stateNode</code>) and say what each is for.</li>
+      <li>Recall the exact order React <em>visits</em> fibers (top-down) versus the order it <em>completes</em> them (bottom-up).</li>
+      <li>Place any phase of a pass — render, commit, passive effects — on a single five-box map.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> Module 1 (1.1 what a Fiber is, 1.2 how Fibers link, 1.3 two trees / double buffering) and Module 2 (2.1 beginWork &amp; completeWork, 2.2 render vs commit).</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Think of a subway map on the station wall. You have already ridden each line on its own — the Fiber line, the two-trees line, the render-then-commit line. Nothing on the wall is new track. The value is seeing every line drawn together, so you can put a finger on any station and trace where the train came from and where it goes next.</p>
+  </aside>
+
+  <h3>The work tree, with every pointer</h3>
+
+  <p>In Module 1 you met the Fiber and its links. Here is the whole tree drawn at once, for a tiny app, with both trees present and every pointer labelled.</p>
+
+  <p>Read it slowly. The left column is the <strong>work-in-progress</strong> tree React is building; the right column is the <strong>current</strong> tree on screen. Each component has one fiber on each side, and the two are tied together by <code>alternate</code> — that pairing is double buffering from lesson 1.3.</p>
+
+<pre class="diagram">╔══════════════════════════════════════════════════════════════════════════════╗
+║                    FIBER TREE STRUCTURE – ALL POINTERS                       ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+EXAMPLE JSX:
+  &lt;App&gt;
+    &lt;Header /&gt;
+    &lt;Content&gt;
+      &lt;Sidebar /&gt;
+      &lt;Main /&gt;
+    &lt;/Content&gt;
+  &lt;/App&gt;
+
+FIBER TREE WITH POINTERS:
+
+                              ┌──────────────────────┐
+                              │     FiberRoot         │
+                              │   (tag: HostRoot)     │
+                              │                       │
+                              │ current ──────────┐   │
+                              │ finishedWork ─┐   │   │
+                              └───────────────│───│───┘
+                                              │   │
+        ┌─────────────────────────────────────┘   │
+        │ (workInProgress during render)           │
+        ▼                                          ▼
+  ┌───────────┐  alternate  ┌───────────┐
+  │   App     │◄───────────►│   App     │
+  │ (WIP)     │             │ (current) │
+  └───────────┘             └───────────┘
+        │ child                    │
+        ▼                          ▼
+  ┌───────────┐             ┌───────────┐
+  │  Header   │             │  Header   │
+  └───────────┘             └───────────┘
+        │ sibling                  │
+        ▼                          ▼
+  ┌───────────┐             ┌───────────┐
+  │  Content  │             │  Content  │
+  └───────────┘             └───────────┘
+        │ child                    │
+        ▼                          ▼
+  ┌───────────┐             ┌───────────┐
+  │  Sidebar  │             │  Sidebar  │
+  └───────────┘             └───────────┘
+        │ sibling                  │
+        ▼                          ▼
+  ┌───────────┐             ┌───────────┐
+  │   Main    │             │   Main    │
+  └───────────┘             └───────────┘
+
+
+POINTER EXPLANATIONS:
+
+  ┌───────────────┬────────────────────────┬──────────────────────────────────┐
+  │  POINTER      │  DIRECTION             │  PURPOSE                         │
+  ├───────────────┼────────────────────────┼──────────────────────────────────┤
+  │  child        │  Parent → First Child  │  First child fiber               │
+  │  sibling      │  Fiber → Next Sibling  │  Next sibling in same parent     │
+  │  return       │  Child → Parent        │  Parent fiber (for traversal)    │
+  │  alternate    │  Current ↔ WIP         │  Double buffering link           │
+  │  stateNode    │  Fiber → DOM/Instance  │  Actual DOM node or class inst.  │
+  └───────────────┴────────────────────────┴──────────────────────────────────┘
+
+
+TRAVERSAL PATTERN (performUnitOfWork):
+
+  ┌─────────────────────────────────────────────────────────────────────────┐
+  │                                                                         │
+  │    1. Go DOWN via child      (beginWork – process fiber)                │
+  │    2. Go RIGHT via sibling   (after completing subtree)                 │
+  │    3. Go UP via return       (when no more siblings)                    │
+  │                                                                         │
+  │                      App                                                │
+  │                       │                                                 │
+  │            ┌──────────┴──────────┐                                      │
+  │            ▼                     │                                      │
+  │         Header ─────────────► Content                                   │
+  │                                  │                                      │
+  │                       ┌──────────┴──────────┐                           │
+  │                       ▼                     ▼                           │
+  │                    Sidebar ────────────► Main                           │
+  │                                                                         │
+  │  Visit order:    App → Header → Content → Sidebar → Main                │
+  │  Complete order: Header → Sidebar → Main → Content → App                │
+  │                                                                         │
+  └─────────────────────────────────────────────────────────────────────────┘</pre>
+
+  <p>Tie it back to what you just learned. The three vertical arrows on each side — <code>child</code>, <code>sibling</code>, then <code>child</code> again — are exactly the linked-list shape from lesson 1.2; a Fiber has no array of children, only a first child and a chain of siblings. The <code>return</code> pointer (not drawn as an arrow, but listed in the pointer table) is how a fiber climbs back to its parent.</p>
+
+  <p>The bottom box is lesson 2.1 in one picture. <code>beginWork</code> runs as React goes <strong>down</strong> via <code>child</code> — that is the <em>Visit order</em>. <code>completeWork</code> runs as React comes back <strong>up</strong> — that is the <em>Complete order</em>. The two orders are not the same, and that is the single most useful thing to remember from this diagram.</p>
+
+  <h3>The whole pass, in five phases</h3>
+
+  <p>Module 2 split a single pass into two halves: <strong>render</strong> (build in memory) and <strong>commit</strong> (touch the real DOM). This next map widens the lens to the full journey of an update — five phases, top to bottom.</p>
+
+<pre class="diagram">╔══════════════════════════════════════════════════════════════════════════════╗
+║                        REACT RENDER CYCLE – COMPLETE FLOW                   ║
+╚══════════════════════════════════════════════════════════════════════════════╝
+
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ PHASE 1: TRIGGER                                                            │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   User Action              setState()              Context Change           │
+│       │                       │                        │                   │
+│       └───────────────────────┴────────────────────────┘                   │
+│                               │                                             │
+│                               ▼                                             │
+│                    ┌─────────────────────┐                                  │
+│                    │ dispatchSetState()  │                                  │
+│                    └─────────────────────┘                                  │
+│                               │                                             │
+│                    ┌──────────┴──────────┐                                  │
+│                    ▼                     ▼                                  │
+│           ┌─────────────────┐   ┌────────────────────┐                     │
+│           │ Assign Lane     │   │ Create Update      │                     │
+│           │ (priority bit)  │   │ Object             │                     │
+│           └─────────────────┘   └────────────────────┘                     │
+│                    │                     │                                  │
+│                    └──────────┬──────────┘                                  │
+│                               ▼                                             │
+│         ┌──────────────────────────────────────────┐                       │
+│         │ enqueueConcurrentHookUpdate(...)  →       │  ← sets fiber.lanes   │
+│         │   markUpdateLaneFromFiberToRoot           │    bubbles childLanes │
+│         │   (bubble lanes up; RETURNS the root)     │    up to the root     │
+│         └──────────────────────────────────────────┘                       │
+│                               │ (returns root)                              │
+│                               ▼                                             │
+│              ┌──────────────────────────────────┐                          │
+│              │ scheduleUpdateOnFiber(root,fiber, │                          │
+│              │                       lane)       │                          │
+│              │  • markRootUpdated(root, lane)    │  ← does NOT bubble lanes │
+│              └──────────────────────────────────┘                          │
+│                               │                                             │
+│                               ▼                                             │
+│                    ┌─────────────────────┐                                  │
+│                    │ensureRootIsScheduled│  ← CALLED BY scheduleUpdateOnFiber│
+│                    └─────────────────────┘                                  │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ PHASE 2: SCHEDULE                                                           │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│                    ┌─────────────────────┐                                  │
+│                    │   getNextLanes()    │                                  │
+│                    │ (highest priority)  │                                  │
+│                    └─────────────────────┘                                  │
+│                               │                                             │
+│               ┌───────────────┼───────────────┐                             │
+│               ▼               ▼               ▼                             │
+│        ┌───────────┐   ┌───────────┐   ┌───────────┐                       │
+│        │ SyncLane  │   │ InputLane │   │ Transition│                       │
+│        │ (0b0010)  │   │ (0b1000)  │   │ (0b10000) │                       │
+│        └───────────┘   └───────────┘   └───────────┘                       │
+│               │               │               │                             │
+│               ▼               └───────┬───────┘                             │
+│        ┌───────────┐                  ▼                                     │
+│        │   SYNC    │           ┌───────────┐                                │
+│        │  No yield │           │ Scheduler │                                │
+│        │  Execute  │           │ Task Queue│                                │
+│        │ immediate │           │ (yields)  │                                │
+│        └───────────┘           └───────────┘                                │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ PHASE 3: RENDER (In Memory – Interruptible)                                 │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │                        workLoopConcurrent                           │  │
+│   │  ┌──────────────────────────────────────────────────────────────┐  │  │
+│   │  │  while (workInProgress !== null &amp;&amp; !shouldYield()) {         │  │  │
+│   │  │      performUnitOfWork(workInProgress);                      │  │  │
+│   │  │  }                                                           │  │  │
+│   │  └──────────────────────────────────────────────────────────────┘  │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│   For each fiber:                                                           │
+│   ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐      │
+│   │   beginWork()   │────►│ Process fiber   │────►│ completeWork()  │      │
+│   │   (top-down)    │     │ Check bailout   │     │ (bottom-up)     │      │
+│   └─────────────────┘     └─────────────────┘     └─────────────────┘      │
+│          │                        │                       │                 │
+│          ▼                        ▼                       ▼                 │
+│   Create child fibers      Apply updates           Create DOM nodes         │
+│   Check lanes              Run component           Diff props               │
+│   Reconcile children       Create elements         Bubble flags             │
+│                                                                             │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │  Interruption Points:                                               │  │
+│   │  • shouldYield() = true → PAUSE, yield to browser                  │  │
+│   │  • Higher priority arrives → ABANDON, start fresh                  │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ PHASE 4: COMMIT (Synchronous – Uninterruptible)                             │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │  commitRoot(root, finishedWork)                                     │  │
+│   │  • NO shouldYield() checks here!                                    │  │
+│   │  • Must complete all DOM updates atomically                         │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+│   ┌─────────────────┐     ┌─────────────────┐     ┌─────────────────┐      │
+│   │ Before Mutation │────►│    Mutation     │────►│     Layout      │      │
+│   │                 │     │                 │     │                 │      │
+│   │ • Snapshot      │     │ • DOM updates   │     │ • useLayoutEffect│     │
+│   │ • getSnapshot   │     │ • appendChild   │     │ • Ref attach    │      │
+│   │                 │     │ • removeChild   │     │ • Measure DOM   │      │
+│   └─────────────────┘     └─────────────────┘     └─────────────────┘      │
+│                                   │                                         │
+│                                   ▼                                         │
+│                    ┌─────────────────────────┐                              │
+│                    │ root.current = finished │  ← Atomic swap!              │
+│                    └─────────────────────────┘                              │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘
+                                │
+                                ▼
+┌─────────────────────────────────────────────────────────────────────────────┐
+│ PHASE 5: PASSIVE EFFECTS (Asynchronous)                                     │
+├─────────────────────────────────────────────────────────────────────────────┤
+│                                                                             │
+│   ┌─────────────────────────────────────────────────────────────────────┐  │
+│   │  Scheduled via Scheduler (after browser paint)                      │  │
+│   │  • useEffect cleanup (previous)                                     │  │
+│   │  • useEffect setup (current)                                        │  │
+│   │  • Non-blocking, can be interrupted                                 │  │
+│   └─────────────────────────────────────────────────────────────────────┘  │
+│                                                                             │
+└─────────────────────────────────────────────────────────────────────────────┘</pre>
+
+  <p>For now, rest your eyes on <strong>Phases 3, 4, and 5</strong> — those are exactly what Module 2 just taught. Phase 3 is the <em>render</em> half: <code>beginWork</code> going top-down, <code>completeWork</code> going bottom-up, all in memory. Phase 4 is the <em>commit</em> half from lesson 2.2: it touches the real DOM and ends with the atomic swap <code>root.current = finished</code> — the moment the two trees change roles. Phase 5 fires <code>useEffect</code> afterwards, once the browser has painted.</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p><strong>Phases 1 and 2 are a preview, not a quiz.</strong> They mention <em>lanes</em> and the <em>Scheduler</em> — the &ldquo;how urgent&rdquo; and the &ldquo;when&rdquo; of an update. Those are the whole point of Module 3 and Module 4. Glance at them so the map feels complete, then come back to this diagram after those modules and the top two boxes will read just as easily as the bottom three.</p>
+  </aside>
+
+  <p class="src-label">The real code</p>
+
+  <p>There is almost no literal code in these maps — they are pictures. But Phase 3 hides one tiny, real loop. This is the heart of the interruptible render: keep doing one unit of work until either the tree is finished (<code>workInProgress</code> becomes <code>null</code>) or the browser asks for time back (<code>shouldYield()</code>).</p>
+
+<pre><code class="language-js">while (workInProgress !== null &amp;&amp; !shouldYield()) {
+    performUnitOfWork(workInProgress);
+}</code></pre>
+
+  <p>Every box in Phase 3 — <code>beginWork</code>, the bailout check, <code>completeWork</code> — happens <em>inside</em> one call to <code>performUnitOfWork</code>. The loop just keeps calling it. That is the entire render phase, in three lines.</p>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>The visit order and the complete order are <strong>not</strong> the same. In the work-tree diagram the visit order is <code>App → Header → Content → Sidebar → Main</code>, but the complete order is <code>Header → Sidebar → Main → Content → App</code>. A parent is <em>begun</em> before its children but <em>completed</em> after them. If you assume completeWork runs in the same order as beginWork, the bottom-up work — creating DOM nodes, bubbling flags — will not make sense.</p>
+  </aside>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>Phase 3 is interruptible; Phase 4 is not. The commit box says it plainly: <code>NO shouldYield() checks here!</code>. Once React starts committing, it finishes all the DOM updates atomically — there is no pausing halfway. That is why a half-built render can be thrown away cheaply, but a commit cannot.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>One component has two fibers — WIP and current — joined by <code>alternate</code>; <code>child</code>/<code>sibling</code>/<code>return</code> link them into a tree React walks depth-first.</li>
+      <li><code>beginWork</code> runs in visit order (top-down); <code>completeWork</code> runs in complete order (bottom-up); the two orders differ.</li>
+      <li>A full pass is five phases — trigger, schedule, render, commit, passive effects — and Module 2 lives in render (3) and commit (4), ending with the atomic <code>root.current = finished</code> swap.</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>You are at the <code>Main</code> fiber, deep in the tree, and need to reach the root. Which single pointer do you follow, over and over, to climb there?</li>
+      <li>The work-tree diagram lists the visit order as <code>App → Header → Content → Sidebar → Main</code>. Without looking, write the <em>complete</em> order.</li>
+      <li>In the five-phase map, which phase actually changes nodes in the real DOM, and which phase runs <code>beginWork</code> and <code>completeWork</code> purely in memory?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <ol>
+        <li>The <code>return</code> pointer. Each fiber's <code>return</code> points at its parent, so following it repeatedly walks from any leaf up to the HostRoot.</li>
+        <li><code>Header → Sidebar → Main → Content → App</code>. Leaves and siblings complete first; a parent (<code>Content</code>, then <code>App</code>) completes only after all its children are done.</li>
+        <li>Phase 4 (Commit) changes the real DOM — <code>appendChild</code>, <code>removeChild</code>, then the atomic <code>root.current = finished</code> swap. Phase 3 (Render) runs <code>beginWork</code> and <code>completeWork</code> entirely in memory, building the WIP tree without touching the screen.</li>
+      </ol>
+    </details>
+  </aside>
+</section>
+<nav class="pager"><a class="prev" href="2-2.html"><span class="dir">← Previous</span><span class="ttl">2.2 Two phases: render vs commit</span></a><a class="next" href="2-4.html"><span class="dir">Next →</span><span class="ttl">2.4 Bailout: when React skips a component</span></a></nav>
+</div></main>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

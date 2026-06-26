@@ -1,0 +1,673 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>8.1 SSR and hydration basics — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html" class="active"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 8 · Server-Side React · 8.1</div>
+<div class="part-banner">Module 8 · Server-Side React</div>
+<section class="module" id="l-8-1">
+  <h2 class="ch-title"><span class="ch-num">8.1</span> SSR and hydration basics</h2>
+
+  <p>How can a page show up <em>instantly</em> — already painted, already readable — and yet still become a real interactive React app a moment later? The server sent plain HTML that React never touched in the browser. So how does React reconnect itself to markup it did not create, without throwing it all away and starting over? That reconnection is called <strong>hydration</strong>, and this lesson is how it works.</p>
+
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>Explain what <code>hydrateRoot</code> reuses (the DOM) and what it still builds from scratch (the Fiber tree).</li>
+      <li>Trace how React's hydration <em>cursor</em> walks existing DOM nodes and links each one to a host Fiber.</li>
+      <li>Predict which hooks run during server rendering and which ones do nothing at all.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> you should know how React builds its work tree out of <em>Fibers</em> (Module 1), how one render pass runs <code>beginWork</code> then <code>completeWork</code> (lesson 2.1), the split between the <em>render</em> phase and the <em>commit</em> phase (lesson 2.2), and how a hook stores its state on a Fiber (Module 6).</p>
+  </aside>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Imagine a museum ships a fully assembled exhibit to a gallery. The gallery opens to visitors immediately — they can look at everything. A technician arrives later and <em>wires up</em> the lights and interactive panels <strong>without disassembling anything</strong>. That's hydration: the server sends pre-built HTML (the exhibit), the browser displays it instantly, then React arrives and attaches event handlers to the existing DOM — no teardown, no rebuild.</p>
+  </aside>
+
+  <h3>The idea: two separate renders, one for each side</h3>
+
+  <p>When you use server-side rendering, your components run <strong>twice</strong> — once on the server, once in the browser. Each run does a different job.</p>
+  <ol>
+    <li><strong>Server:</strong> React renders your components to an HTML string and sends it to the browser. The browser parses and paints it immediately — the user sees content before any JavaScript loads.</li>
+    <li><strong>Client:</strong> React's JavaScript bundle arrives. Instead of deleting the existing DOM and recreating it (<code>createRoot</code> would do this), <code>hydrateRoot</code> walks the existing DOM, builds a Fiber tree, and attaches event listeners — all without touching what the browser already painted.</li>
+  </ol>
+
+  <pre class="diagram">Server (Node.js):
+  1. ReactDOMServer.renderToString(&lt;App /&gt;)
+  2. Emits HTML string: "&lt;div&gt;&lt;h1&gt;Hello&lt;/h1&gt;&lt;button&gt;Click&lt;/button&gt;&lt;/div&gt;"
+  3. Sends HTML to browser
+
+Browser (before React loads):
+  1. HTML parser builds DOM → user sees content immediately ✅
+  2. Button is NOT clickable yet ❌
+
+Browser (React loads — hydrateRoot):
+  1. React calls your components again to get JSX
+  2. Builds a NEW fiber tree via beginWork / completeWork
+  3. Matches each fiber to the existing DOM node (no createElement!)
+  4. Attaches event listeners via commit phase ✅
+  5. Now interactive!</pre>
+
+  <p>Read that last block carefully: hydration still builds a <strong>brand-new Fiber tree</strong>. What it skips is creating DOM nodes — the nodes already exist, painted by the browser. Hydration's whole job is to <em>point</em> each new Fiber at the DOM node that is already there, then wire up events.</p>
+
+  <h3>Who creates what: server vs client</h3>
+
+  <p>The two runs do not produce the same things. The biggest surprise is on the server side.</p>
+
+  <div class="tbl-scroll">
+  <table>
+    <thead><tr><th></th><th>Server (<code>renderToString</code>)</th><th>Client (<code>hydrateRoot</code>)</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Runs components?</strong></td><td>Yes — calls <code>App()</code>, <code>Counter()</code>, etc.</td><td>Yes — runs them <strong>again</strong></td></tr>
+      <tr><td><strong>Creates JSX elements?</strong></td><td>Yes — <code>{ type: 'div', props: ... }</code></td><td>Yes — same elements</td></tr>
+      <tr><td><strong>Creates fibers?</strong></td><td><strong>No</strong> — fibers don't exist on server</td><td><strong>Yes</strong> — full fiber tree</td></tr>
+      <tr><td><strong>Creates DOM nodes?</strong></td><td><strong>No</strong> — produces HTML string</td><td><strong>No</strong> — reuses existing DOM</td></tr>
+      <tr><td><strong>Output</strong></td><td>HTML string sent to browser</td><td>Fiber tree attached to existing DOM</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p><strong>Fibers are a client-only concept.</strong> The server never creates <code>FiberNode</code>, never runs <code>workInProgress</code>, and has no lanes. The server uses a completely separate, lightweight renderer (Fizz) that walks JSX elements and emits HTML chunks. Hydration is where the client "catches up" by building its own fiber tree and wiring it to the DOM the browser already painted.</p>
+  </aside>
+
+  <h3>The entry point: <code>hydrateRoot</code></h3>
+
+  <p>You choose hydration. React does <strong>not</strong> auto-detect server HTML — there is no SSR signature in the markup; the choice is architectural. You call <code>hydrateRoot</code> instead of <code>createRoot</code>, and that single difference changes everything downstream.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// client.js — developer's conscious choice
+import { hydrateRoot } from 'react-dom/client';
+import App from './App';
+
+const container = document.getElementById('root');
+hydrateRoot(container, &lt;App /&gt;);   // ← reuses existing DOM
+
+// Compare: pure CSR
+// createRoot(container).render(&lt;App /&gt;);  // ← deletes existing DOM, slower</code></pre>
+
+  <p>Inside, <code>hydrateRoot</code> sets one flag — <code>hydrate = true</code> — and schedules an initial <em>hydration</em> instead of a normal update. That flag is the only real fork from <code>createRoot</code>; everything else rejoins the same render machinery you already know.</p>
+
+  <details>
+    <summary>Show the full source</summary>
+    <pre><code class="language-js">function hydrateRoot(container, initialChildren, options) {
+  if (!isValidContainer(container)) {
+    throw new Error('hydrateRoot(...): Target container is not a DOM element.');
+  }
+
+  // createHydrationContainer stores container in FiberRootNode.containerInfo
+  // and passes hydrate = true to createFiberRoot
+  var root = createHydrationContainer(
+    initialChildren, null, container, ConcurrentRoot,
+    hydrationCallbacks, isStrictMode, ...
+  );
+
+  markContainerAsRoot(root.current, container);
+  listenToAllSupportedEvents(container);
+
+  return new ReactDOMHydrationRoot(root);
+}
+
+function createHydrationContainer(initialChildren, callback, containerInfo, tag, ...) {
+  var hydrate = true;   // ← KEY FLAG — tells createFiberRoot we are hydrating
+
+  var root = createFiberRoot(containerInfo, tag, hydrate, initialChildren, ...);
+
+  // scheduleInitialHydrationOnRoot (not scheduleUpdateOnFiber)
+  // — this is the only fork vs createRoot
+  scheduleInitialHydrationOnRoot(root, lane, eventTime);
+
+  return root;
+}</code></pre>
+  </details>
+
+  <h3>The cursor: how Fibers find their DOM nodes</h3>
+
+  <p>During hydration React needs to link each host Fiber to the DOM node the browser already created. Here is the trick: it does <strong>not</strong> search by id or by any attribute. It uses a single <strong>cursor</strong> that walks the DOM in the exact same depth-first order that React visits Fibers.</p>
+
+  <p>This works only because of one invariant. The order in which the server emitted HTML nodes is the <em>same</em> order in which the client visits host Fibers:</p>
+
+  <pre class="diagram">Server renderToString DFS order  ===  Client fiber tree host-node DFS order</pre>
+
+  <p>So React keeps two module-level variables: one says which Fiber's children it is currently matching, and one is the cursor — the next DOM node to claim.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">var hydrationParentFiber = null;   // "which fiber's DOM children am I matching?"
+var nextHydratableInstance = null; // "which DOM node is next?" ← THE CURSOR</code></pre>
+
+  <p>Only two kinds of Fiber ever touch this cursor: <code>HostComponent</code> (a real tag like <code>&lt;div&gt;</code>) and <code>HostText</code> (a text node). Function components, fragments, and context providers are <strong>invisible</strong> to hydration — they produce no DOM, so the cursor skips right past them.</p>
+
+  <p>As <code>beginWork</code> goes <em>down</em> the tree, each host Fiber <em>claims</em> the node under the cursor and the cursor steps into that node's children. As <code>completeWork</code> comes back <em>up</em>, the cursor advances to the next sibling. The single most important line in all of hydration is this one:</p>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p><code>fiber.stateNode = instance</code> is the entire point of hydration. In normal rendering, <code>stateNode</code> is set by <code>createInstance()</code> which calls <code>document.createElement()</code>. In hydration, <code>stateNode</code> is set by <code>tryHydrate()</code> pointing to the node that <strong>already exists</strong>. Same field, different source — that is the complete difference between rendering and hydration.</p>
+  </aside>
+
+  <h4>A full cursor walk, step by step</h4>
+
+  <p>Say the browser already holds this server HTML:</p>
+  <pre><code class="language-jsx">&lt;div id="root"&gt;
+  &lt;div class="app"&gt;
+    &lt;h1&gt;Hello&lt;/h1&gt;
+    &lt;button&gt;Click&lt;/button&gt;
+  &lt;/div&gt;
+&lt;/div&gt;</code></pre>
+
+  <p>And your client code re-renders the same shape, this time with a real <code>onClick</code> handler:</p>
+  <pre><code class="language-jsx">function App() {         // ← FunctionComponent — invisible to cursor
+  return (
+    &lt;div className="app"&gt;
+      &lt;h1&gt;Hello&lt;/h1&gt;
+      &lt;button onClick={handler}&gt;Click&lt;/button&gt;
+    &lt;/div&gt;
+  );
+}
+hydrateRoot(document.getElementById('root'), &lt;App /&gt;);</code></pre>
+
+  <p>Watch the cursor track the DOM as the Fiber visit order marches along:</p>
+
+  <pre class="diagram">Fiber DFS visit order:         DOM cursor position:
+  HostRoot                       container.firstChild → &lt;div.app&gt;
+  └─ App (FC) ← invisible        (cursor unchanged)
+     └─ div.app ← CLAIM          &lt;div.app&gt; ✅ → cursor moves to div.firstChild
+        ├─ h1 ← CLAIM            &lt;h1&gt; ✅ → cursor moves to h1.firstChild
+        │  └─ "Hello" ← CLAIM    "Hello" text ✅ → completeWork → cursor to h1.nextSibling
+        └─ button ← CLAIM        &lt;button&gt; ✅ → completeWork → updatePayload = [onClick]
+
+After commit phase: onClick handler attached to existing &lt;button&gt; DOM node ✅</pre>
+
+  <p>Notice the <code>App</code> function component sits in the Fiber tree but never moves the cursor — exactly as promised. And the <code>onClick</code> handler is applied at the very end, during the commit phase, to the <em>same</em> button node the browser painted.</p>
+
+  <h4>Down (claim) and back up (advance), in source</h4>
+
+  <p>Going down, <code>beginWork</code> for a host component calls <code>tryToClaimNextHydratableInstance</code>, which tries to match the cursor's node to the Fiber. If it matches, <code>tryHydrate</code> sets <code>fiber.stateNode</code> to that existing node and moves the cursor into its children. If it can't match — even after a one-sibling-ahead retry — the node is treated as a new insertion.</p>
+
+  <details>
+    <summary>Show the full source</summary>
+    <p class="src-label">Enter hydration state (initialize the cursor)</p>
+    <pre><code class="language-js">// updateHostRoot detects a hydration root via prevState.isDehydrated
+function enterHydrationState(fiber) {
+  // fiber.stateNode = FiberRootNode
+  // fiber.stateNode.containerInfo = the &lt;div id="root"&gt; YOU passed to hydrateRoot()
+  var parentInstance = fiber.stateNode.containerInfo;
+
+  // getFirstHydratableChildWithinContainer calls container.firstChild,
+  // then getNextHydratable() to skip non-hydratable nodes (comments, whitespace)
+  nextHydratableInstance = getFirstHydratableChildWithinContainer(parentInstance);
+
+  hydrationParentFiber = fiber;
+  isHydrating = true;
+  return true;
+}
+
+function getNextHydratable(node) {
+  for (; node != null; node = node.nextSibling) {
+    var nodeType = node.nodeType;
+    if (nodeType === ELEMENT_NODE || nodeType === TEXT_NODE) break;
+    if (nodeType === COMMENT_NODE) break; // Suspense markers (e.g. &lt;!--$--&gt;)
+  }
+  return node;
+}</code></pre>
+
+    <p class="src-label">beginWork: claim the node under the cursor (going DOWN)</p>
+    <pre><code class="language-js">// beginWork → updateHostComponent — only called for HostComponent
+function updateHostComponent(current, workInProgress, renderLanes) {
+  if (current === null) {
+    tryToClaimNextHydratableInstance(workInProgress); // ← ONLY host components
+  }
+  // ... reconcileChildren follows
+}
+
+function tryToClaimNextHydratableInstance(fiber) {
+  if (!isHydrating) return;
+
+  var nextInstance = nextHydratableInstance; // grab cursor
+  if (!nextInstance) {
+    // No DOM node left — mark as new insertion
+    insertNonHydratedInstance(hydrationParentFiber, fiber);
+    return;
+  }
+
+  var firstAttemptedInstance = nextInstance;
+  if (!tryHydrate(fiber, nextInstance)) {
+    // Mismatch — try next sibling as a heuristic
+    nextInstance = getNextHydratableSibling(firstAttemptedInstance);
+    if (!nextInstance || !tryHydrate(fiber, nextInstance)) {
+      insertNonHydratedInstance(hydrationParentFiber, fiber);
+      return;
+    }
+    deleteHydratableInstance(hydrationParentFiber, firstAttemptedInstance);
+  }
+}
+
+function tryHydrate(fiber, nextInstance) {
+  switch (fiber.tag) {
+    case HostComponent: {
+      var instance = canHydrateInstance(nextInstance, type);
+      // canHydrateInstance checks: instance.nodeName.toLowerCase() === fiber.type
+      if (instance !== null) {
+        fiber.stateNode = instance;                       // ← LINK fiber → DOM
+        hydrationParentFiber = fiber;
+        nextHydratableInstance = getFirstHydratableChild(instance);
+        //                       ↑ cursor moves DOWN into children
+        return true;
+      }
+      return false;
+    }
+    case HostText: {
+      var textInstance = canHydrateTextInstance(nextInstance, text);
+      // canHydrateTextInstance checks: nodeType === TEXT_NODE
+      if (textInstance !== null) {
+        fiber.stateNode = textInstance;                   // ← LINK fiber → DOM
+        nextHydratableInstance = null;                     // text has no children
+        return true;
+      }
+      return false;
+    }
+  }
+}</code></pre>
+  </details>
+
+  <p>Going back up, <code>completeWork</code> for a host component calls <code>popHydrationState</code>, which advances the cursor to the next sibling and deletes any leftover server nodes the client didn't produce. In normal (non-hydration) rendering this same spot would instead call <code>createInstance()</code> and build the DOM from scratch — same function, different branch.</p>
+
+  <details>
+    <summary>Show the full source</summary>
+    <pre><code class="language-js">// completeWork → HostComponent case
+var wasHydrated = popHydrationState(workInProgress);   // JOB 1: advance cursor
+
+if (wasHydrated) {
+  // JOB 2: diff server props vs client props
+  if (prepareToHydrateHostInstance(workInProgress, rootContainerInstance, currentHostContext)) {
+    markUpdate(workInProgress);   // schedule prop patch for commit phase
+  }
+} else {
+  // REGULAR (non-hydration) flow: create DOM from scratch
+  var instance = createInstance(type, newProps, ...);   // document.createElement()
+  appendAllChildren(instance, workInProgress, ...);
+  workInProgress.stateNode = instance;
+}
+
+bubbleProperties(workInProgress);   // JOB 3: always runs
+
+// ---
+
+function popHydrationState(fiber) {
+  if (fiber !== hydrationParentFiber) return false; // FC fibers hit this → skip
+
+  // Delete any DOM nodes the server sent but the client didn't produce
+  while (nextHydratableInstance) {
+    deleteHydratableInstance(fiber, nextHydratableInstance);
+    nextHydratableInstance = getNextHydratableSibling(nextHydratableInstance);
+  }
+
+  popToNextHostParent(fiber);                           // walk up, skipping FC/Fragment/etc.
+  nextHydratableInstance = getNextHydratableSibling(fiber.stateNode);
+  //                       ↑ cursor → next sibling DOM  (= fiber.stateNode.nextSibling)
+  return true;
+}</code></pre>
+  </details>
+
+  <h3>Switching gears: how hooks run during server rendering</h3>
+
+  <p>Your components run on the server too — so what happens when one of them calls <code>useState</code> or <code>useEffect</code>? There is no Fiber to store state on, no DOM to touch, and no commit phase to run effects in. React's answer is clever: it swaps out the <em>entire</em> hook implementation.</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>On the server there is <strong>no commit phase, no Fiber tree, and no DOM</strong>. React swaps out the entire hook implementation by pointing a global <code>ReactCurrentDispatcher</code> to a different object — the <em>server dispatcher</em>. Every hook call goes through that pointer, so the same hook names silently do completely different things depending on where they run.</p>
+  </aside>
+
+  <p>A <em>dispatcher</em> is just an object whose methods are <code>useState</code>, <code>useEffect</code>, and friends. <code>useState(...)</code> in your code really means "call whatever <code>useState</code> the current dispatcher provides." Change the pointer, change what every hook does.</p>
+
+  <pre class="diagram">ReactCurrentDispatcher   (global pointer)
+         │
+         ├─── CLIENT dispatcher  (HooksDispatcherOnMount / OnUpdate / OnRerender)
+         │      useState  → stores in fiber.memoizedState linked list
+         │      useEffect → queues effect on fiber.updateQueue
+         │      useRef    → stores {current} in fiber.memoizedState
+         │      useContext→ reads value AND tracks dependency on fiber
+         │
+         └─── SERVER dispatcher  (Fizz — ReactFizzServer)
+                useState  → returns [initialState, no-op]
+                useEffect → does nothing at all
+                useRef    → returns {current: initialValue}
+                useContext→ reads context._currentValue (no tracking)</pre>
+
+  <p>The server dispatcher is deliberately tiny. There is no Fiber, so hook state lives in a plain array that lasts only for this one render. <code>useState</code> returns its initial value and a setter that does nothing — because there are no re-renders on the server. <code>useEffect</code> is ignored entirely.</p>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-js">// Conceptually (ReactFizzServer.js):
+let currentHookIndex = 0;
+let hookStates = [];   // flat array, NOT fiber.memoizedState linked list
+
+function useState(initialState) {
+  const state = typeof initialState === 'function'
+    ? initialState()   // lazy initializer still runs
+    : initialState;
+  hookStates[currentHookIndex++] = state;
+  return [state, () => {}];  // setState is a no-op — no re-renders on server
+}
+
+function useEffect(create, deps) {
+  // completely ignored — no commit phase exists on the server
+}
+
+function useRef(initialValue) {
+  return { current: initialValue };  // simple object, no DOM behind it
+}
+
+function useContext(Context) {
+  return readContext(Context);  // reads Context._currentValue directly
+}</code></pre>
+
+  <p>This works because server rendering is <strong>one-shot</strong>: no updates, no re-renders, no diffing, no DOM — just traverse elements and emit HTML.</p>
+
+  <p>So the rule of thumb is simple. <em>Render-phase</em> hooks run on the server: <code>useState</code>, <code>useReducer</code>, <code>useMemo</code>, <code>useCallback</code>, <code>useContext</code>, <code>useRef</code>, and <code>useId</code> all return useful values. <em>Commit-phase</em> hooks do not: <code>useEffect</code>, <code>useLayoutEffect</code>, <code>useInsertionEffect</code>, and <code>useImperativeHandle</code> have no commit phase to run in, so their bodies never execute on the server.</p>
+
+  <details>
+    <summary>Show the full source</summary>
+    <p class="src-label">Client dispatchers (one per render phase)</p>
+    <pre><code class="language-js">// Client-side dispatcher names (react-dom)
+HooksDispatcherOnMountInDEV      // first render
+HooksDispatcherOnUpdateInDEV     // subsequent renders
+HooksDispatcherOnRerenderInDEV   // re-render within same render pass
+ContextOnlyDispatcher            // outside a render (invalid hook call guard)</code></pre>
+
+    <p class="src-label">SSR entry points</p>
+    <pre><code class="language-js">// React 18+ streaming SSR
+import { renderToPipeableStream } from 'react-dom/server';
+
+const { pipe } = renderToPipeableStream(&lt;App /&gt;, {
+  onShellReady() {
+    pipe(response);   // streams HTML chunks as Suspense boundaries resolve
+  }
+});
+
+// Web Streams API variant
+import { renderToReadableStream } from 'react-dom/server';
+const stream = await renderToReadableStream(&lt;App /&gt;);</code></pre>
+  </details>
+
+  <p>Both server entry points walk the React element tree directly — no Fiber is ever created on the server. Fibers appear only on the <em>client</em> during <code>hydrateRoot()</code>, when React needs to attach event handlers and enable state updates.</p>
+
+  <pre class="diagram">SERVER (Fizz)
+  React elements ──► walk element tree ──► HTML string/stream
+  (no fibers, no commit, no effects)
+         │
+         │  HTML sent to browser
+         ▼
+CLIENT (Hydration)
+  HTML + JS ──► hydrateRoot() ──► create fiber tree
+  (fibers created here to track state and events)</pre>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha — <code>useLayoutEffect</code> warns, <code>useEffect</code> does not</div>
+    <p>Only <code>useLayoutEffect</code> (and <code>useImperativeHandle</code>) emit a dev warning when used on the server. The warning text: <em>"useLayoutEffect does nothing on the server, because its effect cannot be encoded into the server renderer's output format. This will lead to a mismatch between the initial, non-hydrated UI and the intended UI."</em></p>
+    <p><code>useEffect</code> and <code>useInsertionEffect</code> are silently ignored — React treats them as expected client-only side-effects. <code>useLayoutEffect</code> warns because its synchronous-DOM-read intent is most commonly a mistake that produces a visible mismatch.</p>
+  </aside>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>Hydration reuses the <strong>DOM</strong>, not Fibers — <code>hydrateRoot</code> builds a fresh Fiber tree and links each host Fiber to an existing node via <code>fiber.stateNode = instance</code>.</li>
+      <li>A single <strong>cursor</strong> walks the DOM in Fiber depth-first order; only <code>HostComponent</code> and <code>HostText</code> Fibers touch it, so function components and fragments are invisible to it.</li>
+      <li>The server has <strong>no Fibers, no commit phase, no DOM</strong>: a separate dispatcher makes render-phase hooks return values and makes effect hooks do nothing.</li>
+    </ul>
+  </aside>
+
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>During hydration the cursor is sitting on a <code>FunctionComponent</code> Fiber. Does that Fiber claim a DOM node or move the cursor? Why or why not?</li>
+      <li>Read this server-dispatcher signature: <code>function useState(initialState) { ...; return [state, () =&gt; {}]; }</code>. What does the returned setter do on the server, and what does that mean for calling it during server render?</li>
+      <li>Spot the wrong reasoning: "I put <code>useEffect(() =&gt; { document.title = 'New' }, [])</code> in my component, so the server-rendered HTML will already have the new title." What is wrong here?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <p>1. Neither. Only <code>HostComponent</code> (tag 5) and <code>HostText</code> (tag 6) Fibers interact with the cursor. A function component produces no DOM node, so <code>beginWork</code> never calls <code>tryToClaimNextHydratableInstance</code> for it and <code>popHydrationState</code> returns <code>false</code> for it (<code>fiber !== hydrationParentFiber</code>). The cursor passes straight through, unchanged.</p>
+      <p>2. The setter is a <strong>no-op</strong> — it does nothing. The server render is one-shot: there is no commit phase and no way to re-render, so a state update can't take effect. Calling it during server render simply has no observable result; only the initial <code>state</code> value appears in the emitted HTML.</p>
+      <p>3. <code>useEffect</code> runs in the <em>commit phase</em>, and the server has no commit phase — its body is silently ignored on the server. So <code>document.title</code> is never set during server rendering (and <code>document</code> doesn't exist there anyway). The title only changes later, in the browser, after hydration runs the effect.</p>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="7-3.html"><span class="dir">← Previous</span><span class="ttl">7.3 Activity vs Suspense (React 19)</span></a><a class="next" href="8-2.html"><span class="dir">Next →</span><span class="ttl">8.2 Streaming SSR and selective hydration</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>

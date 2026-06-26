@@ -1,0 +1,917 @@
+<!DOCTYPE html><html lang="en"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>9.1 Worked examples — React Internals</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/atom-one-dark.min.css">
+<style>
+  :root{
+    --bg:#0d1117; --bg-2:#111722; --bg-3:#161d2b; --panel:#131a26;
+    --ink:#d7dee9; --ink-soft:#9aa7b8; --ink-faint:#6b7888;
+    --line:#212a39; --line-2:#2b3647;
+    --accent:#5db5f0; --accent-2:#7ee0c8; --accent-3:#c4a6ff;
+    --model:#7ee0c8; --gotcha:#ff9d7a; --key:#f0d97a; --check:#9fd0ff;
+    --maxw:880px;
+    --mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --sans:ui-sans-serif,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16.5px;line-height:1.72;
+    -webkit-font-smoothing:antialiased;
+  }
+  /* reading progress bar */
+  #progress{position:fixed;top:0;left:0;height:3px;width:0;z-index:60;
+    background:linear-gradient(90deg,var(--accent),var(--accent-2));transition:width .1s ease}
+
+  /* layout */
+  .shell{display:flex;align-items:flex-start}
+  nav.toc{
+    position:sticky;top:0;height:100vh;width:312px;flex:0 0 312px;
+    overflow-y:auto;background:var(--bg-2);border-right:1px solid var(--line);
+    padding:22px 14px 60px;
+  }
+  nav.toc::-webkit-scrollbar{width:9px}
+  nav.toc::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px;margin-bottom:8px;border-bottom:1px solid var(--line)}
+  .brand .logo{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;
+    background:radial-gradient(circle at 30% 30%,#1d2a3f,#0d1117);border:1px solid var(--line-2);
+    color:var(--accent);font-weight:700;font-size:13px}
+  .brand b{font-size:15px;letter-spacing:.2px}
+  .brand span{display:block;font-size:11px;color:var(--ink-faint);font-weight:500}
+  nav.toc .part{font-size:11px;font-weight:700;letter-spacing:.9px;text-transform:uppercase;
+    color:var(--ink-faint);margin:18px 10px 6px}
+  nav.toc a{display:flex;gap:9px;align-items:baseline;text-decoration:none;color:var(--ink-soft);
+    padding:6px 10px;border-radius:7px;font-size:14px;line-height:1.4}
+  nav.toc a .n{color:var(--ink-faint);font-variant-numeric:tabular-nums;font-size:12.5px;min-width:18px}
+  nav.toc a:hover{background:var(--bg-3);color:var(--ink)}
+  nav.toc a.active{background:#16243a;color:#cfe6ff}
+  nav.toc a.active .n{color:var(--accent)}
+
+  main{flex:1 1 auto;min-width:0;padding:0 40px 140px;display:flex;justify-content:center}
+  .wrap{width:100%;max-width:var(--maxw)}
+
+  /* hero */
+  .hero{padding:74px 0 30px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .kick{display:inline-block;font-family:var(--mono);font-size:12px;letter-spacing:1.5px;
+    text-transform:uppercase;color:var(--accent-2);border:1px solid var(--line-2);
+    padding:5px 11px;border-radius:999px;margin-bottom:22px}
+  .hero h1{font-size:46px;line-height:1.08;margin:0 0 16px;letter-spacing:-.5px;font-weight:800}
+  .hero h1 em{font-style:normal;background:linear-gradient(90deg,var(--accent),var(--accent-2),var(--accent-3));
+    -webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent}
+  .hero p.sub{font-size:18.5px;color:var(--ink-soft);max-width:680px;margin:0 0 8px}
+  .hero .meta{margin-top:20px;display:flex;flex-wrap:wrap;gap:8px}
+  .hero .meta span{font-size:12.5px;color:var(--ink-soft);background:var(--bg-3);
+    border:1px solid var(--line);border-radius:999px;padding:5px 12px}
+
+  .howto{background:var(--panel);border:1px solid var(--line);border-radius:14px;
+    padding:22px 24px;margin:30px 0}
+  .howto h3{margin:0 0 12px;font-size:15px;letter-spacing:.3px;color:var(--ink)}
+  .howto .legend{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px 22px}
+  .howto .legend div{font-size:14px;color:var(--ink-soft)}
+  .howto .legend b{color:var(--ink)}
+
+  /* roadmap grid */
+  .roadmap{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:14px;margin:26px 0 8px}
+  .roadmap a{display:block;text-decoration:none;background:var(--bg-2);border:1px solid var(--line);
+    border-radius:13px;padding:16px 17px;color:var(--ink);transition:border-color .15s,transform .15s,background .15s}
+  .roadmap a:hover{border-color:var(--accent);transform:translateY(-2px);background:var(--bg-3)}
+  .roadmap .pt{font-family:var(--mono);font-size:11px;letter-spacing:1px;text-transform:uppercase;color:var(--accent-2)}
+  .roadmap .tt{font-weight:700;font-size:16px;margin:7px 0 5px}
+  .roadmap .ds{font-size:13px;color:var(--ink-faint);line-height:1.55}
+
+  /* content modules */
+  section.module{padding:46px 0;border-bottom:1px solid var(--line);scroll-margin-top:14px}
+  .part-banner{margin:42px 0 -8px;padding:12px 18px;border-radius:11px;
+    background:linear-gradient(90deg,#14233a,#101725 70%);border:1px solid var(--line-2);
+    font-family:var(--mono);font-size:13px;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+  h2.ch-title{display:flex;align-items:center;gap:14px;font-size:31px;line-height:1.18;
+    margin:6px 0 22px;letter-spacing:-.3px;font-weight:800}
+  h2.ch-title .ch-num{flex:0 0 auto;width:42px;height:42px;border-radius:11px;display:grid;place-items:center;
+    font-size:17px;color:#0d1117;font-weight:800;
+    background:linear-gradient(135deg,var(--accent),var(--accent-2))}
+  section.module h3{font-size:22px;margin:38px 0 12px;letter-spacing:-.2px;font-weight:700;color:#eaf1fb}
+  section.module h4{font-size:17.5px;margin:26px 0 10px;font-weight:700;color:#dce6f2}
+  section.module h5{font-size:15px;margin:20px 0 8px;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.6px}
+  section.module p{margin:12px 0}
+  section.module ul,section.module ol{margin:12px 0;padding-left:24px}
+  section.module li{margin:6px 0}
+  a.inl{color:var(--accent);text-decoration:none;border-bottom:1px solid transparent}
+  a.inl:hover{border-color:var(--accent)}
+  strong{color:#f1f5fb}
+
+  /* inline code */
+  code{font-family:var(--mono);font-size:.88em;background:#1b2331;color:#e6c07b;
+    padding:.12em .42em;border-radius:5px;border:1px solid var(--line)}
+  pre code{all:unset}
+
+  /* code blocks */
+  pre{position:relative;background:#0a0e15;border:1px solid var(--line-2);border-radius:12px;
+    margin:16px 0;overflow:auto;font-size:13.6px;line-height:1.62}
+  pre code.hljs{display:block;padding:18px 18px;font-family:var(--mono);background:transparent}
+  pre::-webkit-scrollbar{height:10px;width:10px}
+  pre::-webkit-scrollbar-thumb{background:var(--line-2);border-radius:6px}
+  .src-label{display:flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;
+    color:var(--accent-2);text-transform:uppercase;letter-spacing:.8px;margin:22px 0 -6px}
+  .src-label::before{content:"";width:14px;height:1px;background:var(--accent-2)}
+  .copy-btn{position:absolute;top:8px;right:8px;z-index:2;font-family:var(--sans);font-size:11px;
+    color:var(--ink-soft);background:#161d2b;border:1px solid var(--line-2);border-radius:6px;
+    padding:3px 9px;cursor:pointer;opacity:0;transition:opacity .15s}
+  pre:hover .copy-btn{opacity:1}
+  .copy-btn:hover{color:var(--ink);border-color:var(--accent)}
+
+  /* ascii diagrams */
+  pre.diagram{background:#0b111a;border:1px dashed var(--line-2);color:#9fb4cf}
+  pre.diagram code,pre.diagram{font-family:var(--mono);font-size:12.7px;line-height:1.5;
+    padding:16px 18px;white-space:pre;color:#9fb4cf}
+
+  /* callouts */
+  aside.note{border-radius:12px;padding:15px 18px 15px 18px;margin:20px 0;
+    border:1px solid var(--line-2);border-left-width:4px;background:var(--panel);font-size:15px}
+  aside.note .note-tag{font-weight:700;font-size:12.5px;letter-spacing:.6px;text-transform:uppercase;
+    margin-bottom:7px;display:flex;align-items:center;gap:7px}
+  aside.note p{margin:8px 0}
+  aside.note p:first-of-type{margin-top:0}
+  aside.note.model{border-left-color:var(--model)} aside.note.model .note-tag{color:var(--model)}
+  aside.note.gotcha{border-left-color:var(--gotcha);background:#1c1612} aside.note.gotcha .note-tag{color:var(--gotcha)}
+  aside.note.key{border-left-color:var(--key)} aside.note.key .note-tag{color:var(--key)}
+  aside.note.check{border-left-color:var(--check);background:#0f1925} aside.note.check .note-tag{color:var(--check)}
+  aside.note.check ol{margin:6px 0 6px}
+  aside.note details{margin-top:10px;border-top:1px dashed var(--line-2);padding-top:8px}
+  aside.note summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600;list-style:none}
+  aside.note summary::-webkit-details-marker{display:none}
+  aside.note summary::before{content:"▸ ";color:var(--accent)}
+  aside.note details[open] summary::before{content:"▾ "}
+
+  /* tables */
+  .tbl-scroll{overflow-x:auto;margin:18px 0}
+  table{border-collapse:collapse;width:100%;font-size:14px}
+  th,td{border:1px solid var(--line-2);padding:9px 13px;text-align:left;vertical-align:top}
+  th{background:#16202f;color:#dbe6f2;font-weight:600;font-size:12.5px;letter-spacing:.3px;text-transform:uppercase}
+  tr:nth-child(even) td{background:#0f1623}
+
+  hr{border:none;border-top:1px solid var(--line);margin:30px 0}
+  blockquote{margin:16px 0;padding:6px 18px;border-left:3px solid var(--line-2);color:var(--ink-soft);background:var(--bg-2);border-radius:0 8px 8px 0}
+
+  /* mobile */
+  .menu-btn{display:none}
+  @media(max-width:1040px){
+    nav.toc{position:fixed;left:0;top:0;z-index:50;transform:translateX(-100%);transition:transform .25s;box-shadow:0 0 40px #000a}
+    nav.toc.open{transform:translateX(0)}
+    main{padding:0 20px 120px}
+    .menu-btn{display:grid;place-items:center;position:fixed;top:14px;left:14px;z-index:55;
+      width:42px;height:42px;border-radius:10px;background:var(--bg-3);border:1px solid var(--line-2);
+      color:var(--ink);font-size:18px;cursor:pointer}
+    .hero h1{font-size:34px}
+  }
+  @media(max-width:560px){.hero h1{font-size:28px}body{font-size:16px}}
+
+  .pager{display:flex;justify-content:space-between;gap:14px;margin:54px 0 0;padding-top:26px;border-top:1px solid var(--line)}
+  .pager a{flex:1 1 0;min-width:0;text-decoration:none;color:var(--ink);background:var(--bg-2);border:1px solid var(--line);border-radius:12px;padding:14px 18px;transition:border-color .15s,background .15s,transform .15s}
+  .pager a:hover{border-color:var(--accent);background:var(--bg-3);transform:translateY(-2px)}
+  .pager a.next{text-align:right}
+  .pager .dir{display:block;font-size:11.5px;color:var(--ink-faint);text-transform:uppercase;letter-spacing:.8px;margin-bottom:5px}
+  .pager .ttl{font-weight:700;font-size:15px;color:#eaf1fb;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pager a.spacer{visibility:hidden}
+  .crumb{display:inline-block;margin:74px 0 4px;font-family:var(--mono);font-size:12px;letter-spacing:1px;text-transform:uppercase;color:var(--ink-faint)}
+  .crumb a{color:var(--accent-2);text-decoration:none}
+</style>
+</head><body>
+<div id="progress"></div>
+<button class="menu-btn" id="menuBtn" aria-label="Toggle menu">☰</button>
+<div class="shell">
+<nav class="toc" id="toc">
+  <a class="brand" href="index.html" style="text-decoration:none;color:inherit">
+    <div class="logo">⚛</div>
+    <div><b>React Internals</b><span>The Course · 10 modules</span></div>
+  </a>
+  <div class="part">Module 0 · The Big Picture</div>
+  <a href="0-1.html"><span class="n">0.1</span> Why React needs an engine</a>
+  <a href="0-2.html"><span class="n">0.2</span> The four pillars</a>
+  <div class="part">Module 1 · The Work Tree (Fibers)</div>
+  <a href="1-1.html"><span class="n">1.1</span> What a Fiber is</a>
+  <a href="1-2.html"><span class="n">1.2</span> How Fibers link</a>
+  <a href="1-3.html"><span class="n">1.3</span> Two trees (double buffering)</a>
+  <div class="part">Module 2 · One Pass of Work</div>
+  <a href="2-1.html"><span class="n">2.1</span> beginWork & completeWork</a>
+  <a href="2-2.html"><span class="n">2.2</span> Render vs Commit</a>
+  <a href="2-3.html"><span class="n">2.3</span> A full pass, visualized</a>
+  <a href="2-4.html"><span class="n">2.4</span> Bailout: skipping work</a>
+  <div class="part">Module 3 · Priority (Lanes)</div>
+  <a href="3-1.html"><span class="n">3.1</span> Why priority exists</a>
+  <a href="3-2.html"><span class="n">3.2</span> Lanes as bits</a>
+  <a href="3-3.html"><span class="n">3.3</span> Picking the next work</a>
+  <div class="part">Module 4 · Timing (The Scheduler)</div>
+  <a href="4-1.html"><span class="n">4.1</span> Why time-slicing</a>
+  <a href="4-2.html"><span class="n">4.2</span> The Scheduler</a>
+  <a href="4-3.html"><span class="n">4.3</span> Inside a scheduler task</a>
+  <div class="part">Module 5 · A Full Update, End to End</div>
+  <a href="5-1.html"><span class="n">5.1</span> setState to render</a>
+  <a href="5-2.html"><span class="n">5.2</span> Batching</a>
+  <a href="5-3.html"><span class="n">5.3</span> Effects (useEffect)</a>
+  <a href="5-4.html"><span class="n">5.4</span> Events (SyntheticEvent)</a>
+  <div class="part">Module 6 · Hooks Up Close</div>
+  <a href="6-1.html"><span class="n">6.1</span> Hooks on a Fiber</a>
+  <a href="6-2.html"><span class="n">6.2</span> React 19 changes</a>
+  <div class="part">Module 7 · Suspense, Errors & Activity</div>
+  <a href="7-1.html"><span class="n">7.1</span> Suspense mechanism</a>
+  <a href="7-2.html"><span class="n">7.2</span> Error boundaries</a>
+  <a href="7-3.html"><span class="n">7.3</span> Activity vs Suspense</a>
+  <div class="part">Module 8 · Server-Side React</div>
+  <a href="8-1.html"><span class="n">8.1</span> SSR & hydration</a>
+  <a href="8-2.html"><span class="n">8.2</span> Streaming & selective hydration</a>
+  <a href="8-3.html"><span class="n">8.3</span> RSC & Flight protocol</a>
+  <div class="part">Module 9 · Practice & Debugging</div>
+  <a href="9-1.html" class="active"><span class="n">9.1</span> Worked examples</a>
+  <a href="9-2.html"><span class="n">9.2</span> Debugging playbook</a>
+  <a href="9-3.html"><span class="n">9.3</span> Wrap-up & next steps</a>
+  <div class="part">Reference</div>
+  <a href="appendix.html"><span class="n">A</span> Appendix &amp; glossary</a>
+</nav>
+<main><div class="wrap">
+<div class="crumb"><a href="index.html">⚛ The Course</a> &nbsp;/&nbsp; Module 9 · Practice &amp; Debugging · 9.1</div>
+<div class="part-banner">Module 9 · Practice &amp; Debugging</div>
+<section class="module" id="l-9-1">
+  <h2 class="ch-title"><span class="ch-num">9.1</span> Worked examples</h2>
+
+  <!-- 1 · WHY THIS MATTERS -->
+  <p>So far you've met the parts of the engine one at a time: fibers, lanes, the work loop, the bailout, the Scheduler, Suspense. This lesson runs them together on real components. The goal is a superpower: given a snippet and a user action, you can predict <em>which fiber re-renders, which one bails out, and exactly when</em> — instead of guessing.</p>
+
+  <!-- 2 · GOALS -->
+  <aside class="note check">
+    <div class="note-tag">🎯 You'll be able to</div>
+    <ul>
+      <li>read an engine trace: follow <code>beginWork</code>, lanes-as-bits, and the <code>includesSomeLane</code> check to say render-or-bailout for any fiber.</li>
+      <li>explain how <code>startTransition</code> keeps an urgent update snappy while a heavy one is interrupted, restarted, and still finishes correctly.</li>
+      <li>walk a Suspense throw-and-catch and the four-condition bailout on real code, and use them to debug a surprise re-render.</li>
+    </ul>
+    <p style="margin:8px 0 0"><strong>Before this:</strong> you've learned <strong>lanes</strong> as priority bits (Module 3), the <strong>work loop</strong> with <code>beginWork</code> and the <strong>bailout</strong> (Module 2), <strong>time-slicing</strong> and the <strong>Scheduler</strong> (Module 4), the <code>setState</code>-to-render path and effects (Module 5), and the <strong>Suspense</strong> mechanism (Module 7). This lesson is where all of that meets real code.</p>
+  </aside>
+
+  <!-- 3 · THE IDEA, PLAIN -->
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Think of a sports <em>instant replay</em> with the game clock visible. Each example freezes the engine at timestamps like <code>T=1ms</code> and <code>T=5ms</code>, and we rewind to watch exactly which fiber moved on which lane. Nothing here is new machinery — it is the same engine from earlier lessons, just slowed down enough that you can see every decision it makes.</p>
+  </aside>
+
+  <!-- 4 · BUILD IT UP -->
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>This chapter is the engine room tour. Every concept from earlier chapters — lanes, the work loop, bailout conditions, the Suspense throw-and-catch protocol, the double-buffer commit — now runs together on real components. Watch the machinery: each example is a controlled experiment where you can trace exactly which fiber moves, which lane fires, and why.</p>
+  </aside>
+
+  <h3>How to read an engine trace</h3>
+
+  <p>Every example below uses the same small vocabulary. Learn it once and all five traces become readable.</p>
+
+  <p>A <strong>timestamp</strong> like <code>T=5ms</code> means "here is what the engine is doing five milliseconds in." A <strong>lane</strong> is a priority written as bits (Module 3): <code>SyncLane = 0b0001</code> is the most urgent, and a deferred <code>TransitionLane</code> looks like <code>0b1000</code>. Lower bit means higher priority.</p>
+
+  <p><code>renderLanes</code> is the set of lanes the <em>current</em> render is allowed to touch. For each fiber, <code>beginWork</code> asks one question: <code>includesSomeLane(fiber.lanes, renderLanes)</code> — "does this fiber carry an update in a lane I'm rendering right now?" That single question decides everything.</p>
+
+  <pre class="diagram">beginWork(fiber, renderLanes)
+   includesSomeLane(fiber.lanes, renderLanes) ?
+        YES → re-render this fiber
+        NO  → bailout (skip it and its subtree)</pre>
+
+  <p>Keep that picture in mind. Most of what looks like clever React behavior is just this check, repeated fiber by fiber, with different lanes selected each pass.</p>
+
+  <!-- ═══ EXAMPLE 1 ═══ -->
+  <h3>Example 1 — urgent input, deferred results</h3>
+
+  <p>A search box filters a list of 10,000 items as you type. We want the keystroke to feel instant, even though filtering the list is expensive. <code>startTransition</code> is the tool: it lets one keypress split into two streams of work at two different priorities.</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p><code>startTransition</code> splits one user gesture into two priority streams. The input field travels on SyncLane and commits immediately; the 10,000-item result list travels on TransitionLane and can be interrupted mid-render if the user types again. Both updates share the same event handler — the lane they land on depends solely on whether they were wrapped in <code>startTransition</code>.</p>
+  </aside>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-jsx">function SearchApp() {
+  const [query, setQuery] = useState('');
+  const [results, setResults] = useState([]);
+
+  function handleInput(e) {
+    setQuery(e.target.value);              // High priority — SyncLane
+    startTransition(() =&gt; {
+      setResults(expensiveFilter(e.target.value));  // Low priority — TransitionLane
+    });
+  }
+
+  return (
+    &lt;&gt;
+      &lt;input value={query} onChange={handleInput} /&gt;
+      &lt;SearchBox query={query} /&gt;
+      {results.map(item =&gt; &lt;ResultItem key={item.id} item={item} /&gt;)}
+    &lt;/&gt;
+  );
+}</code></pre>
+
+  <p>Here is the fiber tree React manages — one input, one box, and a long list:</p>
+  <pre class="diagram">&lt;SearchApp&gt;
+├─ &lt;input&gt;
+├─ &lt;SearchBox&gt;
+└─ [&lt;ResultItem&gt;, &lt;ResultItem&gt;, ... 10,000 items]</pre>
+
+  <h4>Type 'r' — two updates, two lanes</h4>
+
+  <p>One keystroke creates two updates. React ORs both lanes onto <code>SearchApp</code>, but it only stamps the relevant lane onto each branch below.</p>
+
+  <p class="src-label">Lane assignment after the event</p>
+  <pre><code class="language-jsx">setQuery('r')             // Lane: SyncLane      (0b0001)
+setResults(filter('r'))   // Lane: TransitionLane (0b1000)
+
+// Fibers marked:
+&lt;SearchApp&gt;.lanes  = 0b1001   // both updates
+&lt;input&gt;.lanes      = 0b0001   // only query
+&lt;SearchBox&gt;.lanes  = 0b0001   // only query
+&lt;ResultItem 0&gt;.lanes = 0b1000 // only results
+// ... every ResultItem: 0b1000</code></pre>
+
+  <p><code>ensureRootIsScheduled</code> looks at <code>pendingLanes = 0b1001</code>, picks the highest-priority bit (<code>SyncLane</code>), and schedules the urgent pass first.</p>
+
+  <h4>The urgent pass — SyncLane only</h4>
+
+  <p>With <code>renderLanes = 0b0001</code>, walk the tree and apply the one check. The input and SearchBox match; every ResultItem does not.</p>
+
+  <p class="src-label">Work loop trace — renderLanes = 0b0001</p>
+  <pre><code class="language-jsx">performSyncWorkOnRoot(root)
+  renderRootSync(root, 0b0001)
+    workLoopSync()
+
+      // SearchApp has lane 0b1001; includesSomeLane(0b1001, 0b0001) = true → RE-RENDER
+      beginWork(&lt;SearchApp&gt;, 0b0001)
+
+      // input has lane 0b0001; includesSomeLane(0b0001, 0b0001) = true → RE-RENDER
+      beginWork(&lt;input&gt;, 0b0001)      // renders with query='r'
+
+      // SearchBox has lane 0b0001 → RE-RENDER
+      beginWork(&lt;SearchBox&gt;, 0b0001)  // renders with query='r'
+
+      // ResultItem 0 has lane 0b1000; includesSomeLane(0b1000, 0b0001) = false
+      // ✅ BAILOUT — no update in this lane
+      bailoutOnAlreadyFinishedWork()
+      // workInProgress = null — loop exits
+
+  commitRoot(...)  // DOM: input shows 'r', results unchanged</code></pre>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p>The bailout on every <code>ResultItem</code> is deliberate. None of them carry a SyncLane update, so React skips all 10,000 in O(childLanes) time, commits only the input and SearchBox changes, and returns control to the browser in under a millisecond.</p>
+  </aside>
+
+  <h4>The deferred pass — and getting interrupted</h4>
+
+  <p>A few milliseconds later the Scheduler fires a Normal-priority task for the transition. Now <code>renderLanes = 0b1000</code>, so the input and SearchBox bail out (their work is already committed) and the ResultItems render. But this pass is <em>interruptible</em>: when the 5ms time-slice runs out, <code>shouldYield()</code> returns true and React stops partway, holding a pointer to where it left off.</p>
+
+  <details>
+    <summary>Show the concurrent render trace (interrupted at item 101)</summary>
+    <p class="src-label">Concurrent render — renderLanes = 0b1000</p>
+    <pre><code class="language-jsx">renderRootConcurrent(root, 0b1000)
+  prepareFreshStack(root, 0b1000)
+    workInProgress = &lt;SearchApp&gt;
+    workInProgressRootRenderLanes = 0b1000
+
+  workLoopConcurrent()
+    // SearchApp has lane 0b1001; includesSomeLane(0b1001, 0b1000) = true → re-render
+
+    // input: includesSomeLane(0b0001, 0b1000) = false → BAILOUT (already committed)
+    bailoutOnAlreadyFinishedWork() // &lt;input&gt;
+
+    // SearchBox: same — BAILOUT
+    bailoutOnAlreadyFinishedWork() // &lt;SearchBox&gt;
+
+    // ResultItem 0: includesSomeLane(0b1000, 0b1000) = true → RENDER
+    // ResultItem 1 → RENDER ... ResultItem 100 → RENDER
+
+    shouldYield() === true  // 5ms budget exhausted!
+    return RootInProgress   // INTERRUPTED — workInProgress = &lt;ResultItem 101&gt;</code></pre>
+  </details>
+
+  <p>Now the user types 'e' while that transition is still mid-flight. Two new updates land — and the new SyncLane outranks the in-flight transition, so React drops what it was doing and serves the keystroke first.</p>
+
+  <pre><code class="language-jsx">setQuery('re')          // SyncLane (0b0001)
+setResults(filter('re')) // NEW TransitionLane (0b10000) — React picks a fresh lane</code></pre>
+
+  <details>
+    <summary>Show how the in-flight work is thrown away (prepareFreshStack)</summary>
+    <p class="src-label">prepareFreshStack discards the in-flight work</p>
+    <pre><code class="language-jsx">renderRootSync(root, 0b0001)
+  // lanes changed: 0b1000 → 0b0001
+  prepareFreshStack(root, 0b0001)
+    resetWorkInProgressStack()
+      // Unwinds ResultItem 101 → ... → ResultItem 0 → SearchBox → input → SearchApp
+      // ALL PARTIAL WORK FROM T=5ms IS DISCARDED
+
+    workInProgress = &lt;SearchApp&gt;  // start over
+
+  workLoopSync()
+    // SearchApp → re-render with query='re'
+    // input    → re-render with query='re'
+    // SearchBox → re-render with query='re'
+    // ResultItem 0: includesSomeLane(0b10000, 0b0001) = false → BAILOUT
+
+  commitRoot(...)  // DOM: input shows 're', results still old</code></pre>
+  </details>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>The render work on ResultItems 0–100 from T=5ms is thrown away — never committed. This is intentional: concurrent React trades some CPU work for UI responsiveness. The transition render will restart later and process all result items to completion once no higher-priority work is pending.</p>
+  </aside>
+
+  <p>With no further keystrokes, the Scheduler picks up <em>both</em> pending transition lanes (<code>0b1000 | 0b10000 = 0b11000</code>) in one pass, and all 10,000 ResultItems render and commit together. The whole story on one timeline:</p>
+
+  <pre class="diagram">Time:    0ms     1ms    5-10ms   20ms   21ms   30ms
+         │        │     │         │       │      │
+SyncLane [Render]✓      IDLE      [Render]✓     IDLE
+TransitionLane    [Render .......]✂INTERRUPT     [Render ..........done]✓
+
+DOM:     query='' → 'r' (1ms)
+                         → still 'r' results
+                                   → 're' (21ms)
+                                                 → 're' results (30ms)</pre>
+
+  <!-- ═══ EXAMPLE 2 ═══ -->
+  <h3>Example 2 — a click that stays snappy under a flood</h3>
+
+  <p>Same idea, simpler shape. A button bumps a counter (urgent) and builds a 10,000-item array (deferred). The new thing to watch here is what happens to the <em>deferred</em> update during the urgent pass: it is skipped, but not lost.</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Each <code>useState</code> has its own per-hook update queue. When <code>renderLanes</code> is set to SyncLane, updates tagged TransitionLane are <em>skipped and kept</em> — the hook returns the old state, and the deferred update stays in the queue for the next transition render. This is the mechanism that keeps the count snappy while the item list lags behind.</p>
+  </aside>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-jsx">function Counter() {
+  const [count, setCount] = useState(0);
+  const [items, setItems] = useState([]);
+
+  const handleClick = () => {
+    setCount(c =&gt; c + 1);  // SyncLane — immediate
+
+    startTransition(() =&gt; {
+      setItems(Array(10000).fill(0).map((_, i) =&gt; i));  // TransitionLane — deferred
+    });
+  };
+
+  return (
+    &lt;div&gt;
+      &lt;button onClick={handleClick}&gt;Count: {count}&lt;/button&gt;
+      &lt;div&gt;{items.length} items&lt;/div&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+  <h4>One click — skip but keep</h4>
+
+  <p>After the click, <code>Counter.lanes = 65</code> (<code>0b1000001</code> — SyncLane and TransitionLane1 both set). The SyncLane pass renders with <code>renderLanes = 1</code>. Watch hook 2: its update is on lane 64, which is not a subset of 1, so React keeps the old state and re-marks the lane for later.</p>
+
+  <p class="src-label">SyncLane render — updateReducer skips the transition update</p>
+  <pre><code class="language-jsx">// renderLanes = 1 (SyncLane)
+
+// Hook 1 — count
+// Update queue: [{ lane: 1, action: c =&gt; c + 1 }]
+// isSubsetOfLanes(renderLanes=1, updateLane=1)? YES
+// newState = 1  ✓
+
+// Hook 2 — items
+// Update queue: [{ lane: 64, action: [...10000 items] }]
+// isSubsetOfLanes(renderLanes=1, updateLane=64)? NO (0b0000001 &amp; 0b1000000 = 0)
+// SKIP — keep old state: items = []
+// clone update onto fiber.lanes |= 64 for next pass
+
+commitRoot()  // DOM: "Count: 1", "0 items"
+// remainingLanes = 64 → schedules NormalPriority task</code></pre>
+
+  <p>Because lane 64 remains pending, the Scheduler runs a second pass. Now the kept update is processed, and the array appears.</p>
+
+  <details>
+    <summary>Show the follow-up TransitionLane render</summary>
+    <p class="src-label">TransitionLane render — now processes the deferred update</p>
+    <pre><code class="language-jsx">// renderLanes = 64 (TransitionLane1)
+
+// Hook 1 — count: no pending update → count = 1 (unchanged)
+
+// Hook 2 — items
+// isSubsetOfLanes(renderLanes=64, updateLane=64)? YES
+// newState = [0, 1, 2, ... 9999]  ✓
+
+commitRoot()  // DOM: "Count: 1", "10000 items"</code></pre>
+  </details>
+
+  <h4>Three rapid clicks — interruption cascade</h4>
+
+  <p>If the user clicks three times quickly, each click serves its SyncLane immediately and restarts the transition. No count is dropped, and the kept item-updates pile up in the hook's queue until the transition finally finishes.</p>
+
+  <pre class="diagram">t=0ms    Click 1: SyncRender → Count:1, 0 items  ✓
+         TransitionRender starts . . .
+t=50ms   Click 2 arrives — SyncLane &lt; TransitionLane
+         ✂ INTERRUPT transition
+         SyncRender → Count:2, 0 items  ✓
+         TransitionRender restarts . . .
+t=100ms  Click 3 arrives
+         ✂ INTERRUPT again
+         SyncRender → Count:3, 0 items  ✓
+         TransitionRender restarts (all 3 queued actions applied in order)
+t=200ms  TransitionRender completes → Count:3, 10000 items  ✓</pre>
+
+  <p>After three clicks the items hook queue holds three entries (one per click). During the final transition render all three are processed sequentially — each overwrites the previous — yielding the same <code>[0…9999]</code> array. The final DOM state is consistent: the highest count and the correct items.</p>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p>Concurrent React guarantees <strong>eventual consistency</strong>: every queued update is eventually processed. The user sees a responsive count (via SyncLane commits) while the expensive transition is repeatedly interrupted and restarted. No update is lost — each one waits in the per-hook queue until its lane is selected by <code>renderLanes</code>.</p>
+  </aside>
+
+  <!-- ═══ EXAMPLE 3: SUSPENSE ═══ -->
+  <h3>Example 3 — Suspense: throw a Promise, show the fallback</h3>
+
+  <p>Now trace a different mechanism. When data is not ready, a component <em>throws a Promise</em> mid-render. React catches it, shows a fallback, and re-renders once the Promise resolves. Wrapping the swap in <code>startTransition</code> keeps the old screen visible meanwhile — a smooth navigation instead of a flash of "Loading...".</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>Suspense relies on a controlled exception. When data is not ready, the component <em>throws a Promise</em> during render. React's work loop catches it, finds the nearest Suspense boundary, sets flags on that boundary, stores the promise, and switches to the fallback subtree. When the promise resolves, React re-renders from the boundary — this time <code>read()</code> returns real data instead of throwing.</p>
+  </aside>
+
+  <p class="src-label">The real code</p>
+  <pre><code class="language-jsx">function fetchUser(id) {
+  let status = 'pending';
+  let result;
+  const suspender = fetch(`/api/user/${id}`)
+    .then(r =&gt; r.json())
+    .then(data  =&gt; { status = 'success'; result = data; })
+    .catch(err  =&gt; { status = 'error';   result = err;  });
+
+  return {
+    read() {
+      if (status === 'pending') throw suspender;  // throws Promise
+      if (status === 'error')   throw result;
+      return result;
+    }
+  };
+}
+
+function UserProfile({ resource }) {
+  const user = resource.read();  // may throw
+  return &lt;div&gt;{user.name}&lt;/div&gt;;
+}
+
+function App() {
+  const [userId,   setUserId]   = useState(1);
+  const [resource, setResource] = useState(() =&gt; fetchUser(1));
+
+  const handleClick = () =&gt; {
+    const nextId = userId + 1;
+    setUserId(nextId);
+    startTransition(() =&gt; {
+      setResource(fetchUser(nextId));  // TransitionLane — show stale UI while loading
+    });
+  };
+
+  return (
+    &lt;div&gt;
+      &lt;button onClick={handleClick}&gt;Next User&lt;/button&gt;
+      &lt;Suspense fallback={&lt;div&gt;Loading...&lt;/div&gt;}&gt;
+        &lt;UserProfile resource={resource} /&gt;
+      &lt;/Suspense&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+  <p>Trace one click of "Next User" from the keystroke all the way to the resolved render. The key beat is at <code>T=5ms</code>: the transition render swaps in the new (pending) resource, <code>read()</code> throws, and React unwinds to the boundary and shows the fallback.</p>
+
+  <pre class="diagram">T=0ms   User clicks "Next User"
+        setUserId(2)           → SyncLane  (0b0001)
+        setResource(fetchUser) → TransitionLane (0b1000000)
+
+T=1ms   SyncLane render
+        App: userId=2 applied; resource = OLD (TransitionLane skipped)
+        UserProfile reads OLD resource → returns cached data → shows "User 1"
+        commitRoot() — DOM: "User 1" (no flicker)
+
+T=5ms   TransitionLane render
+        App: resource = NEW (freshly created, status='pending')
+        UserProfile.read() → THROWS Promise
+
+T=6ms   throwException() catches the SuspenseException
+        Finds nearest Suspense boundary
+        boundary.flags |= ShouldCapture  (becomes DidCapture on unwind)
+        boundary.updateQueue.add(promise)
+        attachPingListener(root, promise, lanes)
+
+T=7ms   unwindWork() walks back up the tree to the Suspense fiber
+        updateSuspenseComponent() with DidCapture flag:
+          Creates Offscreen fiber (hidden) wrapping real children
+          Creates fallback Fragment wrapping &lt;div&gt;Loading...&lt;/div&gt;
+        commitRoot() — DOM: "Loading..."
+
+T=500ms Promise resolves (network done)
+        pingSuspendedRoot(root, promise, lanes) called
+        ensureRootIsScheduled(root) → new render scheduled
+
+T=501ms Third render
+        UserProfile.read() returns { name: 'User 2' }  (status='success')
+        Suspense: no DidCapture → returns Offscreen in visible mode
+        commitRoot() — DOM: "User 2"</pre>
+
+  <p>The whole dance is driven by two flags on the boundary fiber. <code>ShouldCapture</code> is set when the Promise is thrown; the unwind converts it to <code>DidCapture</code>, which is the signal to render the fallback:</p>
+
+  <p class="src-label">The key flag transitions inside Suspense</p>
+  <pre><code class="language-jsx">// throwException sets:
+boundary.flags |= ShouldCapture;  // = 0x10000 = 65536
+
+// unwindWork converts ShouldCapture → DidCapture:
+fiber.flags = (flags &amp; ~ShouldCapture) | DidCapture;  // 0x80 = 128
+
+// updateSuspenseComponent checks:
+const didSuspend = (workInProgress.flags &amp; DidCapture) !== NoFlags;
+if (didSuspend) {
+  // render fallback subtree
+}</code></pre>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p>Without <code>startTransition</code> the resource update lands on SyncLane. The very first render after the click would already use the new (pending) resource, throw immediately, and show "Loading..." with no stale-content window. Wrapping in <code>startTransition</code> deliberately delays the resource swap so the old UI stays visible until the transition render fires — a much better UX for navigations.</p>
+  </aside>
+
+  <!-- ═══ EXAMPLE 4: BAILOUT ═══ -->
+  <h3>Example 4 — when bailout fires (and when it can't)</h3>
+
+  <p>React's default is to re-render a child whenever its parent renders. The bailout path is an opt-in shortcut that skips that work — but only when <em>all four</em> of its conditions hold at once. The most common way to accidentally break it is to hand a child a brand-new object on every render.</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>React's default is <em>re-render on every parent render</em>. The bailout path in <code>beginWork</code> is an opt-in shortcut that requires all four conditions to be true simultaneously: unchanged props, unchanged context, no lane update on this fiber, and no error capture flag. <code>React.memo</code>, <code>useMemo</code>, and <code>useCallback</code> exist solely to make the first condition achievable by stabilizing object references.</p>
+  </aside>
+
+  <p class="src-label">The problem — inline object breaks bailout</p>
+  <pre><code class="language-jsx">function ParentComponent() {
+  const [count, setCount] = useState(0);
+
+  return (
+    &lt;div&gt;
+      &lt;button onClick={() =&gt; setCount(c =&gt; c + 1)}&gt;Count: {count}&lt;/button&gt;
+
+      {/* data prop is a NEW object literal every render */}
+      &lt;ExpensiveChild data={{ items: [1, 2, 3] }} /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+  <p>On every click, JSX builds a fresh <code>{ items: [1,2,3] }</code>. The contents match but the reference is new, so the props-equality check fails and the child renders anyway:</p>
+
+  <pre class="diagram">beginWork(&lt;ExpensiveChild&gt;)
+  oldProps.data !== newProps.data   // true — different object reference
+  → RENDER (no bailout)
+  → heavyCalculation() called every click</pre>
+
+  <p>The fix is to make the reference stable. <code>React.memo</code> turns on the props-equality check; <code>useMemo</code> ensures the object is the same one between renders:</p>
+
+  <p class="src-label">The fix — stable references via memo + useMemo</p>
+  <pre><code class="language-jsx">const MemoizedChild = React.memo(function ExpensiveChild({ data }) {
+  const result = heavyCalculation(data);
+  return &lt;div&gt;{result}&lt;/div&gt;;
+});
+
+function ParentComponent() {
+  const [count, setCount] = useState(0);
+  const stableData = useMemo(() =&gt; ({ items: [1, 2, 3] }), []);  // created once
+
+  return (
+    &lt;div&gt;
+      &lt;button onClick={() =&gt; setCount(c =&gt; c + 1)}&gt;Count: {count}&lt;/button&gt;
+      &lt;MemoizedChild data={stableData} /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+  <details>
+    <summary>Show the bailout trace with React.memo (the four checks)</summary>
+    <p class="src-label">Bailout trace with React.memo (SimpleMemoComponent path)</p>
+    <pre><code class="language-jsx">beginWork(&lt;MemoizedChild&gt;, renderLanes)
+  // Check 1: current !== null?  YES — this is an update, not a mount
+
+  // Check 2: props changed?
+  //   oldProps.data === newProps.data  (stableData reference is the same)
+  //   shallowEqual passes → props unchanged
+
+  // Check 3: no lane update on this fiber
+  //   includesSomeLane(fiber.lanes, renderLanes) = false
+
+  // Check 4: no DidCapture flag
+
+  // ALL 4 pass → BAILOUT
+  return bailoutOnAlreadyFinishedWork()
+  // heavyCalculation NOT called</code></pre>
+  </details>
+
+  <p>The same logic applies to inline functions passed as props — every render creates a new function reference, breaking the prop-equality check. <code>useCallback</code> stabilizes the reference the same way <code>useMemo</code> stabilizes objects. Here are all four conditions in one place:</p>
+
+  <pre class="diagram">┌─────────────────────────────────────────────────────┐
+│ BAILOUT — all four must be true                    │
+├─────────────────────────────────────────────────────┤
+│ 1. Props unchanged (reference or shallowEqual)     │
+│    oldProps === newProps  OR  shallowEqual passes   │
+│                                                     │
+│ 2. Context unchanged                               │
+│    checkIfContextChanged(dependencies) === false    │
+│                                                     │
+│ 3. No lane update on this fiber                    │
+│    !includesSomeLane(fiber.lanes, renderLanes)      │
+│                                                     │
+│ 4. No error capture flag                           │
+│    (fiber.flags &amp; DidCapture) === NoFlags          │
+│                                                     │
+│ IF ANY FAILS → component function body executes    │
+└─────────────────────────────────────────────────────┘</pre>
+
+  <pre class="diagram">Without optimization:
+  click → 3× ExpensiveChild renders → 3× heavyCalculation → ~150ms, janky
+
+With React.memo + useMemo:
+  click → 3× BAILOUT → 0× heavyCalculation → ~5ms, instant
+  Savings: ~97% render time reduction</pre>
+
+  <aside class="note key">
+    <div class="note-tag">🔑 Key insight</div>
+    <p><code>React.memo</code>, <code>useMemo</code>, and <code>useCallback</code> are not magic — they are reference-stabilization tools. Their only job is to ensure the object or function you pass as a prop is the <em>same reference</em> between renders so that React's prop-equality check in <code>beginWork</code> can fire the bailout path. If the dep array changes, the memo recomputes, the reference changes, and the child renders — exactly as expected.</p>
+  </aside>
+
+  <!-- ═══ EXAMPLE 5: DEBUGGING ═══ -->
+  <h3>Example 5 — debugging a surprise re-render</h3>
+
+  <p>Now put it to work. A <code>TodoList</code> re-renders on every keystroke in an unrelated input, even though its <code>todos</code> never change. This is not a bug in React — it is the default rule (parent renders → children render) meeting a component that never opted out. The bailout conditions turn the diagnosis into a checklist.</p>
+
+  <aside class="note model">
+    <div class="note-tag">🧠 Mental model</div>
+    <p>React's default propagation rule is simple: if a parent re-renders, all children re-render unless they explicitly opt out. This is correct behavior, not a bug — but it surprises developers who expect React to "know" that the props haven't changed. Understanding the bailout conditions from Example 4 turns debugging from guesswork into a deterministic checklist.</p>
+  </aside>
+
+  <p class="src-label">The bug — TodoList re-renders on every keystroke</p>
+  <pre><code class="language-jsx">function TodoList({ todos }) {
+  console.log('TodoList rendered!');  // fires on every keystroke!
+  return (
+    &lt;ul&gt;
+      {todos.map(todo =&gt; &lt;TodoItem key={todo.id} todo={todo} /&gt;)}
+    &lt;/ul&gt;
+  );
+}
+
+function App() {
+  const [text,  setText]  = useState('');
+  const [todos, setTodos] = useState([]);
+
+  return (
+    &lt;div&gt;
+      &lt;input value={text} onChange={e =&gt; setText(e.target.value)} /&gt;
+      &lt;button onClick={() =&gt; setTodos([...todos, { id: Date.now(), text }])}&gt;
+        Add
+      &lt;/button&gt;
+      &lt;TodoList todos={todos} /&gt;
+    &lt;/div&gt;
+  );
+}</code></pre>
+
+  <p>Work the problem in five steps. The twist at step 3: all four bailout conditions actually <em>pass</em> — but a plain <code>FunctionComponent</code> (tag 0) never takes the bailout branch, because only a <code>SimpleMemoComponent</code> (tag 15) runs the props check. No opt-in, no bailout.</p>
+
+  <pre class="diagram">1. OBSERVE
+   console.log fires on every keystroke even though todos hasn't changed.
+
+2. IDENTIFY — why does TodoList render?
+   TodoList has no state of its own.
+   todos reference is unchanged (setTodos was not called).
+   BUT: App re-renders on each keystroke (text state changes).
+   Default behavior: parent renders → all children render.
+   TodoList is NOT wrapped in React.memo → NO bailout opt-in.
+
+3. ANALYZE — bailout checklist for TodoList
+   Condition 1: props unchanged?  todos ref is the SAME → PASS
+   Condition 2: context?          no context → PASS
+   Condition 3: lane update?      no → PASS
+   Condition 4: error flag?       no → PASS
+   ──────────────────────────────────────────────
+   All four pass, but TodoList is a plain FunctionComponent (tag=0),
+   not a SimpleMemoComponent (tag=15).
+   beginWork takes the FunctionComponent path — no shallowEqual check.
+   The component body always executes.
+
+4. FIX
+   const TodoList = React.memo(function TodoList({ todos }) {
+     console.log('TodoList rendered!');
+     return ...;
+   });
+
+5. VERIFY
+   Keystroke: no log (todos unchanged → bailout)
+   Add button: one log (todos reference is new → renders)</pre>
+
+  <p>When you are not sure <em>why</em> something rendered, this hook prints the answer — which prop changed, or "parent re-render" when none did:</p>
+
+  <details>
+    <summary>Show the <code>useWhyDidYouRender</code> diagnostic hook</summary>
+    <p class="src-label">A diagnostic hook for any component</p>
+    <pre><code class="language-jsx">function useWhyDidYouRender(name, props) {
+  const previousProps = useRef();
+
+  useEffect(() =&gt; {
+    if (previousProps.current) {
+      const changedProps = Object.keys(props).filter(
+        key =&gt; !Object.is(previousProps.current[key], props[key])
+      );
+
+      if (changedProps.length &gt; 0) {
+        console.log(`${name} re-rendered due to:`, changedProps);
+        changedProps.forEach(key =&gt; {
+          console.log(`  ${key}:`, {
+            from: previousProps.current[key],
+            to: props[key],
+          });
+        });
+      } else {
+        console.log(`${name} re-rendered but props unchanged (parent re-render)`);
+      }
+    }
+    previousProps.current = props;
+  });
+}
+
+// Usage — drop into any component under investigation:
+function TodoList({ todos }) {
+  useWhyDidYouRender('TodoList', { todos });
+  // ...
+}</code></pre>
+  </details>
+
+  <p>When the log says "props unchanged (parent re-render)" the fix is always the same: <code>React.memo</code> on the component, and make any object/function props reference-stable. The five usual suspects:</p>
+
+  <details>
+    <summary>Show the five common re-render causes and their fixes</summary>
+    <p class="src-label">Common re-render causes and their fixes</p>
+    <pre class="diagram">CAUSE 1 — Inline object props
+  BAD:  &lt;Child style={{ color: 'red' }} /&gt;
+  GOOD: const style = useMemo(() =&gt; ({ color: 'red' }), []);
+        &lt;Child style={style} /&gt;
+
+CAUSE 2 — Inline function props
+  BAD:  &lt;Child onClick={() =&gt; doSomething()} /&gt;
+  GOOD: const handleClick = useCallback(() =&gt; doSomething(), []);
+        &lt;Child onClick={handleClick} /&gt;
+
+CAUSE 3 — Spreading creates a new array/object
+  BAD:  &lt;Child items={[...items]} /&gt;   // new array every render
+  GOOD: &lt;Child items={items} /&gt;
+
+CAUSE 4 — Unmemoized child in rendering parent
+  BAD:  function Child(props) { ... }
+  GOOD: const Child = React.memo(function Child(props) { ... });
+
+CAUSE 5 — Context value is a new object each render
+  BAD:  &lt;Provider value={{ user, setUser }}&gt;
+  GOOD: const value = useMemo(() =&gt; ({ user, setUser }), [user]);
+        &lt;Provider value={value}&gt;</pre>
+  </details>
+
+  <aside class="note gotcha">
+    <div class="note-tag">⚠️ Gotcha</div>
+    <p><code>React.memo</code> does a <em>shallow</em> comparison by default. If a prop is itself a nested object, only the top-level reference is compared. A deeply nested mutation that produces a new outer reference will still cause a render; a mutation that keeps the outer reference will incorrectly be treated as unchanged. Always pair <code>React.memo</code> with stable-reference production (immutable updates, <code>useMemo</code>) for correctness.</p>
+  </aside>
+
+  <!-- 7 · RECAP -->
+  <aside class="note key">
+    <div class="note-tag">🔑 Recap</div>
+    <ul>
+      <li>Every render-or-skip decision is the same check: <code>includesSomeLane(fiber.lanes, renderLanes)</code> — match means render, no match means <code>bailout</code>.</li>
+      <li><code>startTransition</code> splits a gesture into an urgent lane that commits now and a transition lane that is interruptible, skipped-and-kept, and eventually consistent — no update is ever lost.</li>
+      <li><code>React.memo</code> / <code>useMemo</code> / <code>useCallback</code> only stabilize references so the four bailout conditions can all pass; Suspense is a separate mechanism — throw a Promise, render the fallback, re-render on resolve.</li>
+    </ul>
+  </aside>
+
+  <!-- 8 · TRY IT -->
+  <aside class="note check">
+    <div class="note-tag">✅ Try it</div>
+    <ol>
+      <li>In <strong>Example 1</strong>, the user types 'r' and the SyncLane pass runs with <code>renderLanes = 0b0001</code>. Predict whether each <code>ResultItem</code> re-renders, and name the exact check that decides it.</li>
+      <li>A new keystroke interrupts a transition render that had already processed ResultItems 0–100. What happens to that partial work — committed, paused, or discarded? Which function is responsible?</li>
+      <li>Spot the wrong reasoning: <em>"My <code>todos</code> prop didn't change and there's no context, so React will skip rendering my plain <code>TodoList</code> when its parent re-renders."</em> Which bailout fact does this miss?</li>
+    </ol>
+    <details>
+      <summary>Show answers</summary>
+      <ol>
+        <li>Every <code>ResultItem</code> <strong>bails out</strong>. Each one carries <code>lanes = 0b1000</code> (TransitionLane), and the check is <code>includesSomeLane(0b1000, 0b0001)</code>, which is <code>false</code> — no update for this fiber in the lane being rendered — so <code>bailoutOnAlreadyFinishedWork</code> fires and the whole list is skipped.</li>
+        <li>It is <strong>discarded</strong> — never committed. The higher-priority SyncLane forces <code>prepareFreshStack</code>, which calls <code>resetWorkInProgressStack</code> to unwind every in-progress fiber and reset <code>workInProgress</code> to the top. The transition restarts later and re-processes all items to completion.</li>
+        <li>It forgets that the four conditions passing is <em>not enough</em>. A plain <code>FunctionComponent</code> (tag 0) never enters the props-comparison branch — only a <code>SimpleMemoComponent</code> (tag 15), created by <code>React.memo</code>, runs the <code>shallowEqual</code> check. Without that opt-in, <code>beginWork</code> always executes the component body, so <code>TodoList</code> re-renders regardless.</li>
+      </ol>
+    </details>
+  </aside>
+
+</section>
+<nav class="pager"><a class="prev" href="8-3.html"><span class="dir">← Previous</span><span class="ttl">8.3 React Server Components and the Flight protocol</span></a><a class="next" href="9-2.html"><span class="dir">Next →</span><span class="ttl">9.2 A debugging playbook</span></a></nav>
+</div></main>
+</div>
+<script>
+(function(){
+  if(window.hljs){document.querySelectorAll('pre code').forEach(function(b){if(b.closest('pre.diagram'))return;try{hljs.highlightElement(b);}catch(e){}});}
+  document.querySelectorAll('pre').forEach(function(pre){var btn=document.createElement('button');btn.className='copy-btn';btn.type='button';btn.textContent='copy';btn.addEventListener('click',function(){var c=pre.querySelector('code')||pre;navigator.clipboard.writeText(c.innerText).then(function(){btn.textContent='copied';setTimeout(function(){btn.textContent='copy';},1400);});});pre.appendChild(btn);});
+  var bar=document.getElementById('progress');function s(){var h=document.documentElement,m=h.scrollHeight-h.clientHeight;bar.style.width=(m>0?h.scrollTop/m*100:0)+'%';}window.addEventListener('scroll',s,{passive:true});s();
+  var mb=document.getElementById('menuBtn'),toc=document.getElementById('toc');if(mb){mb.addEventListener('click',function(){toc.classList.toggle('open');});toc.addEventListener('click',function(e){if(e.target.tagName==='A')toc.classList.remove('open');});}
+})();
+</script>
+</body></html>
