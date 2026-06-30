@@ -333,7 +333,7 @@ if (oldProps !== newProps) {   // reference comparison, NOT deep equality
   didReceiveUpdate = true;     // something changed -> render
 }</code></pre>
     <p>And the bailout path itself — notice it clones children and returns, without ever calling the component:</p>
-    <pre><code class="language-js">// react-dom.development.js (bailoutOnAlreadyFinishedWork)
+    <pre><code class="language-js">// the bailout path — clones children, returns, never calls the component
 function bailoutOnAlreadyFinishedWork(current, workInProgress, renderLanes) {
   // ...
   // Clone the children WITHOUT running the component or creating new elements
